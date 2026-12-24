@@ -227,9 +227,13 @@ There are up to two approvals for each email:
 In the text, every line starts with `|`. A line that starts with `:` belongs to the one above, which was too long.
 Characters that you could not see, such as tabs, special spaces and spaces at the end of a line, are shown as codes.
 
+An email is plain text unless you ask for HTML, such as "send it as an HTML email". ModelT then says that the format is
+HTML and shows the complete source, not the page that the recipients see. That way you also see what a page can hide,
+such as the address behind a link.
+
 Limits:
 
-- Plain text only, without HTML, attachments or your Gmail signature.
+- Plain text or HTML, without attachments or your Gmail signature. An HTML email has no plain text version next to it.
 - At most 10 recipients in total, as plain addresses in ASCII, without names and without duplicates.
 - At most 200 lines as shown, which includes the recipients and the subject. A line has 64 columns, and longer ones
   count as several. ModelT refuses an email that is longer, rather than showing you only a part.

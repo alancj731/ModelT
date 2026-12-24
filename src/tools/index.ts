@@ -124,7 +124,7 @@ export class Toolbox implements FileContext {
           body = "",
           reply_to: replyTo,
         } = args as Record<string, string>;
-        const fields = { to, cc, bcc, subject, body, replyTo };
+        const fields = { to, cc, bcc, subject, body, html: flag("html"), replyTo };
         return writeMail(this.permissions, name === "gmail_send", fields, mail);
       }
       case "save_memory":
