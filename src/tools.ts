@@ -13,6 +13,7 @@ import {
 import { dirname, relative } from "node:path";
 import { createTwoFilesPatch, FILE_HEADERS_ONLY } from "diff";
 import { gmailRead, gmailSearch, type MailDetails } from "./gmail.ts";
+import type { GoogleSignIn } from "./google.ts";
 import { describeMemory, type MemoryStore } from "./memory.ts";
 import { isInside, type Permissions, realLocation, SECRET_FOLDERS, SECRET_NAMES } from "./permissions.ts";
 import { execute, type Finished, isInstalled } from "./process.ts";
@@ -183,6 +184,7 @@ function convert(value: unknown, kind: Kind): string | number | boolean | undefi
 export interface ToolboxOptions {
   secretEnv?: Set<string>;
   ripgrep?: boolean;
+  signIn?: GoogleSignIn;
 }
 
 export class Toolbox {
@@ -191,6 +193,7 @@ export class Toolbox {
   readonly #memory: MemoryStore;
   readonly #secretEnv: Set<string>;
   readonly #ripgrep: boolean;
+  readonly #signIn: GoogleSignIn | undefined;
   /** Fingerprint of each file as the model last saw it. */
   readonly seen = new Map<string, string>();
   /** The messages that searches have listed, to show which one the model wants to read. */
@@ -203,6 +206,7 @@ export class Toolbox {
     this.permissions = permissions;
     this.#memory = memory;
     this.#secretEnv = options.secretEnv ?? new Set();
+    this.#signIn = options.signIn;
     this.#ripgrep = options.ripgrep ?? isInstalled("rg");
   }
 
@@ -368,12 +372,12 @@ export class Toolbox {
   async #searchMail(query: string, limit: number, signal?: AbortSignal): Promise<string> {
     await this.permissions.searchMail(query);
     const most = Math.min(Math.max(limit, 1), 25);
-    return gmailSearch(query, { signal, limit: most, listed: this.#listedMail });
+    return gmailSearch(query, { signIn: this.#signIn, signal, limit: most, listed: this.#listedMail });
   }
 
   async #readMail(id: string, signal?: AbortSignal): Promise<string> {
     await this.permissions.readMail(id, this.#listedMail.get(id));
-    return gmailRead(id, { signal });
+    return gmailRead(id, { signIn: this.#signIn, signal });
   }
 
   // Shell

@@ -7,6 +7,7 @@ import { ApiError, type ModelClient } from "./api/types.ts";
 import { summarize } from "./compaction.ts";
 import { type Config, ConfigError, dataFolder, type Model } from "./config.ts";
 import { gmailKey } from "./gmail.ts";
+import { GoogleSignIn } from "./google.ts";
 import { History } from "./history.ts";
 import { EndOfInput } from "./input.ts";
 import { Agent, NOTE } from "./loop.ts";
@@ -43,6 +44,7 @@ export class App {
   readonly #cwd = realpathSync(process.cwd());
   readonly #data = dataFolder();
   readonly #sessions = join(this.#data, "sessions");
+  readonly #signIn = new GoogleSignIn(this.#data);
   readonly #memory: MemoryStore;
   readonly #tools: Toolbox;
   readonly #agent: Agent;
@@ -53,7 +55,10 @@ export class App {
     this.#ui = ui;
     this.#memory = new MemoryStore(join(this.#data, "memory.db"), this.#cwd);
     const permissions = new Permissions(this.#cwd, (request) => ui.ask(request));
-    this.#tools = new Toolbox(this.#cwd, permissions, this.#memory, { secretEnv: config.secretNames() });
+    this.#tools = new Toolbox(this.#cwd, permissions, this.#memory, {
+      secretEnv: config.secretNames(),
+      signIn: this.#signIn,
+    });
     const session =
       resume === undefined ? this.#newSession(config.resolve(model)) : this.#findSession(resume, model);
     const client = this.#connect(config.resolve(session.model));
@@ -78,7 +83,7 @@ export class App {
       model: model.name,
       date: today(),
       system: buildSystemPrompt(this.#cwd, this.#memory.recent().map(describeMemory)),
-      tools: offeredTools(searchKey() !== "", gmailKey() !== ""),
+      tools: offeredTools(searchKey() !== "", gmailKey() !== "" || this.#signIn.isSaved()),
     });
   }
 

@@ -4,8 +4,10 @@
 import { parseArgs } from "node:util";
 import { App } from "./app.ts";
 import { check } from "./check.ts";
-import { ConfigError, loadConfig } from "./config.ts";
+import { ConfigError, dataFolder, loadConfig } from "./config.ts";
+import { GoogleSignIn, SignInError } from "./google.ts";
 import { EndOfInput, openReader } from "./input.ts";
+import { login, logout, status } from "./login.ts";
 import { setup } from "./setup.ts";
 import { Terminal } from "./terminal.ts";
 import { Interrupted, messageOf } from "./text.ts";
@@ -17,7 +19,10 @@ modelt                     start a session in this folder
 modelt --resume [id]       continue the last session in this folder
 modelt --model <name>      use this model: a configured name, or provider:model-id
 modelt setup               choose the model to use
-modelt check [name ...]    test that a model works with ModelT`;
+modelt check [name ...]    test that a model works with ModelT
+modelt gmail login [file]  sign in to Gmail; the first time with the JSON file of your Google client
+modelt gmail status        say whether Gmail is set up
+modelt gmail logout        sign out of Gmail`;
 
 class UsageError extends Error {}
 
@@ -67,8 +72,34 @@ async function main(ui: Terminal): Promise<number> {
       if (models.length > 1) ui.say(`Working: ${working.join(", ") || "none"}`, "bold");
       return working.length > 0 ? 0 : 1;
     }
+    case "gmail":
+      await gmail(ui, others);
+      return 0;
     default:
       throw new UsageError(`Unknown command: ${first}`);
+  }
+}
+
+async function gmail(ui: Terminal, [action, ...others]: string[]): Promise<void> {
+  if (action === undefined) throw new UsageError("gmail needs one of: login, status, logout");
+  if (action !== "login" && action !== "status" && action !== "logout") {
+    throw new UsageError(`Unknown command: gmail ${action}`);
+  }
+  if (action === "login" && others.length > 1) throw new UsageError("gmail login takes at most one file");
+  if (action !== "login" && others.length > 0) throw new UsageError(`gmail ${action} takes no arguments`);
+  const signIn = new GoogleSignIn(dataFolder());
+  if (action === "status") return status(ui, signIn);
+  if (action === "logout") return logout(ui, signIn);
+  const controller = new AbortController();
+  const stop = () => {
+    ui.interrupted();
+    controller.abort();
+  };
+  process.on("SIGINT", stop);
+  try {
+    await login(ui, signIn, others[0], { signal: controller.signal });
+  } finally {
+    process.off("SIGINT", stop);
   }
 }
 
@@ -80,7 +111,7 @@ try {
     ui.error(error.message);
     ui.say(USAGE);
     process.exitCode = 2;
-  } else if (error instanceof ConfigError) {
+  } else if (error instanceof ConfigError || error instanceof SignInError) {
     ui.error(error.message);
     process.exitCode = 1;
   } else if (error instanceof Interrupted || error instanceof EndOfInput) {

@@ -1,9 +1,10 @@
-/** Read-only Gmail access through the Gmail REST API. The tools are only offered when there is a token. */
+/** Read-only Gmail access through the Gmail REST API. The tools are only offered when it is set up. */
 
+import { type GoogleSignIn, isToken, SignInError } from "./google.ts";
 import { decodeEntities, htmlToText } from "./html.ts";
 import { Interrupted, messageOf } from "./text.ts";
 
-/** An OAuth access token with the https://www.googleapis.com/auth/gmail.readonly scope. */
+/** An OAuth access token with the gmail.readonly scope. If it is set, it is used instead of the sign-in. */
 export const GMAIL_KEY = "GMAIL_ACCESS_TOKEN";
 const TIMEOUT = 30_000;
 const MAX_BODY = 20_000;
@@ -27,6 +28,8 @@ export interface MailDetails {
 
 export interface GmailSettings {
   url?: string;
+  /** Where tokens come from when the variable is not set. */
+  signIn?: GoogleSignIn;
   limit?: number;
   signal?: AbortSignal;
   /** A search adds the messages it lists here, by id. */
@@ -51,23 +54,39 @@ interface Message {
 }
 
 async function get(path: string, settings: GmailSettings): Promise<unknown> {
-  const { url = "https://gmail.googleapis.com/gmail/v1/users/me", signal } = settings;
+  const { url = "https://gmail.googleapis.com/gmail/v1/users/me", signIn, signal } = settings;
   const key = gmailKey();
-  if (!key) throw new GmailError(`Gmail needs ${GMAIL_KEY}, which is not set`);
-  const timeout = AbortSignal.timeout(TIMEOUT);
-  try {
-    const response = await fetch(`${url}${path}`, {
-      headers: { Authorization: `Bearer ${key}` },
+  if (key && !isToken(key))
+    throw new SignInError(`${GMAIL_KEY} is not a token: it has spaces or other characters`);
+  if (!key && !signIn) throw new SignInError("Gmail is not set up");
+  const ask = (token: string) => {
+    const timeout = AbortSignal.timeout(TIMEOUT);
+    return fetch(`${url}${path}`, {
+      headers: { Authorization: `Bearer ${token}` },
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
+  };
+  try {
+    let response: Response;
+    if (key || !signIn) {
+      response = await ask(key);
+    } else {
+      const token = await signIn.accessToken(signal);
+      response = await ask(token);
+      if (response.status === 401) {
+        await response.body?.cancel();
+        response = await ask(await signIn.accessToken(signal, token));
+      }
+    }
     if (!response.ok) {
-      const hint = response.status === 401 ? " (the token may have expired)" : "";
+      const why = key ? "the token may have expired" : "the user can run `modelt gmail login` again";
+      const hint = response.status === 401 ? ` (${why})` : "";
       throw new GmailError(`Gmail returned an error (${response.status})${hint}`, response.status);
     }
     return await response.json();
   } catch (error) {
     if (signal?.aborted) throw new Interrupted();
-    if (error instanceof GmailError) throw error;
+    if (error instanceof GmailError || error instanceof SignInError) throw error;
     throw new GmailError(`Gmail request failed: ${messageOf(error)}`);
   }
 }
