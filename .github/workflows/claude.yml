@@ -38,7 +38,10 @@ jobs:
 
       - name: Run Claude Code
         id: claude
-        uses: anthropics/claude-code-action@v1
+        # Pinned because Opus 5.6 needs Claude Code 2.1.354 or later, and the v1
+        # release still installs 2.1.345. This commit installs 2.1.358. Go back to
+        # @v1 once that release has caught up.
+        uses: anthropics/claude-code-action@a1c1ca95b1c7d4bc259239f197fef687e3c00ebf
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
 
@@ -53,5 +56,7 @@ jobs:
 
           # Lets Claude open the pull request itself. Merging is left to a person.
           claude_args: |
+            --model claude-opus-5-6
+            --effort high
             --allowedTools "Bash(gh pr create:*)"
             --append-system-prompt "When you have pushed commits to a new branch for an issue, open the pull request yourself with gh pr create, using the base branch you were given as --base and your branch as --head. Put the line Closes #ISSUE_NUMBER, with the real issue number, in the pull request body. Then put the link to the pull request in your comment instead of a Create a PR link. If gh pr create fails, say so and give the Create a PR link. Never merge a pull request."
