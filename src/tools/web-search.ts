@@ -1,6 +1,6 @@
 /** Web search with Tavily. The tool is only offered when there is a key for it. */
 
-import { messageOf } from "./text.ts";
+import { messageOf } from "../text.ts";
 
 export const SEARCH_KEY = "TAVILY_API_KEY";
 const TIMEOUT = 30_000;

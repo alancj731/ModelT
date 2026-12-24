@@ -9,7 +9,7 @@ import type { UI } from "../src/loop.ts";
 import { MemoryStore } from "../src/memory.ts";
 import { type ApprovalRequest, Permissions } from "../src/permissions.ts";
 import type { Clock } from "../src/text.ts";
-import { Toolbox, type ToolboxOptions } from "../src/tools.ts";
+import { Toolbox, type ToolboxOptions } from "../src/tools/index.ts";
 
 /** Records what is shown and answers questions from a list (default: yes). */
 export class FakeUI implements UI {

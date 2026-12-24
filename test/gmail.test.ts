@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
-import { callGmail, gmailRead, gmailSearch } from "../src/gmail.ts";
-import { decodeEntities, htmlToText } from "../src/html.ts";
 import { Denied } from "../src/permissions.ts";
 import { Interrupted, localTime } from "../src/text.ts";
-import { offeredTools } from "../src/tools.ts";
+import { decodeEntities, htmlToText } from "../src/tools/gmail/html.ts";
+import { callGmail, gmailRead, gmailSearch } from "../src/tools/gmail/index.ts";
+import { offeredTools } from "../src/tools/index.ts";
 import {
   alone,
   answer,

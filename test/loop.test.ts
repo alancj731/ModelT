@@ -7,7 +7,7 @@ import type { Model } from "../src/config.ts";
 import { Agent } from "../src/loop.ts";
 import { Session, SUMMARY_HEADER } from "../src/session.ts";
 import { Interrupted } from "../src/text.ts";
-import { offeredTools } from "../src/tools.ts";
+import { offeredTools } from "../src/tools/index.ts";
 import { call, error, FakeOpenAI, text, tools } from "./fake-openai.ts";
 import { assertValidHistory, FakeClock, fakeModel, makeWorkspace } from "./helpers.ts";
 

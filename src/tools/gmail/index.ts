@@ -1,9 +1,9 @@
 /** Read-only Gmail access through Google's Gmail MCP server. The tools are only offered when it is set up. */
 
-import { asObject, type GoogleSignIn, isToken, type Json, SignInError } from "./google.ts";
+import { Interrupted, localTime, messageOf } from "../../text.ts";
 import { decodeEntities, htmlToText } from "./html.ts";
 import { BadAnswer, callTool, list, ToolRefused, text } from "./mcp.ts";
-import { Interrupted, localTime, messageOf } from "./text.ts";
+import { asObject, type GoogleSignIn, isToken, type Json, SignInError } from "./sign-in.ts";
 
 /** An OAuth access token with the gmail.readonly scope. If it is set, it is used instead of the sign-in. */
 export const GMAIL_KEY = "GMAIL_ACCESS_TOKEN";

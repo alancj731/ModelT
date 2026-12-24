@@ -1,7 +1,7 @@
 /** What the rest of ModelT knows about talking to a model, whatever the API format. */
 
 import type { Model } from "../config.ts";
-import type { ToolDefinition } from "../tools.ts";
+import type { ToolDefinition } from "../tools/index.ts";
 
 /** A stored message, in the session's own API format. Only the files in this folder look inside. */
 export type Message = { role: string; [key: string]: unknown };

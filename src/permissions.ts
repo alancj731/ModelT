@@ -3,9 +3,9 @@
 import { lstatSync, readlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
-import type { MailDetails } from "./gmail.ts";
-import { SIGN_IN_FILE } from "./google.ts";
 import { oneLine } from "./text.ts";
+import type { MailDetails } from "./tools/gmail/index.ts";
+import { SIGN_IN_FILE } from "./tools/gmail/sign-in.ts";
 
 export const SECRET_NAMES = [
   ".env",

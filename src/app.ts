@@ -6,19 +6,19 @@ import { connect } from "./api/index.ts";
 import { ApiError, type ModelClient } from "./api/types.ts";
 import { summarize } from "./compaction.ts";
 import { type Config, ConfigError, dataFolder, type Model } from "./config.ts";
-import { gmailKey } from "./gmail.ts";
-import { GoogleSignIn } from "./google.ts";
 import { History } from "./history.ts";
 import { EndOfInput } from "./input.ts";
 import { Agent, NOTE } from "./loop.ts";
 import { describeMemory, MemoryStore } from "./memory.ts";
 import { Permissions } from "./permissions.ts";
 import { buildSystemPrompt } from "./prompt.ts";
-import { searchKey } from "./search.ts";
 import { findSession, Session, SUMMARY_HEADER } from "./session.ts";
 import type { Terminal } from "./terminal.ts";
 import { clip, Interrupted, today } from "./text.ts";
-import { offeredTools, Toolbox } from "./tools.ts";
+import { gmailKey } from "./tools/gmail/index.ts";
+import { GoogleSignIn } from "./tools/gmail/sign-in.ts";
+import { offeredTools, Toolbox } from "./tools/index.ts";
+import { searchKey } from "./tools/web-search.ts";
 
 const HELP = `\
 /model [name]   show models, or switch (also provider:model-id)

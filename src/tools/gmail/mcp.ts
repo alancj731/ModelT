@@ -6,7 +6,7 @@
  * can quote mail or secrets, so the errors here carry it separately, and it is only used to recognize a reason.
  */
 
-import { asObject, type Json, parseJson } from "./google.ts";
+import { asObject, type Json, parseJson } from "./sign-in.ts";
 
 const PROTOCOL = "2026-07-28";
 const MAX_ANSWER = 10_000_000; // bytes; the text of a message comes up to twice, next to its HTML

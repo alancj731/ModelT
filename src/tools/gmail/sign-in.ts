@@ -16,7 +16,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { Interrupted, messageOf } from "./text.ts";
+import { Interrupted, messageOf } from "../../text.ts";
 
 export const GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.readonly";
 /** permissions.ts treats every name that starts with this as a secret, which includes the unfinished file. */

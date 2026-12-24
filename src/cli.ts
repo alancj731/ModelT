@@ -5,12 +5,12 @@ import { parseArgs } from "node:util";
 import { App } from "./app.ts";
 import { check } from "./check.ts";
 import { ConfigError, dataFolder, loadConfig } from "./config.ts";
-import { GoogleSignIn, SignInError } from "./google.ts";
 import { EndOfInput, openReader } from "./input.ts";
-import { login, logout, status } from "./login.ts";
 import { setup } from "./setup.ts";
 import { Terminal } from "./terminal.ts";
 import { Interrupted, messageOf } from "./text.ts";
+import { login, logout, status } from "./tools/gmail/login.ts";
+import { GoogleSignIn, SignInError } from "./tools/gmail/sign-in.ts";
 
 const USAGE = `\
 A small terminal coding agent.

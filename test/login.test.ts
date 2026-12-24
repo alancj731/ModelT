@@ -12,11 +12,11 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
-import { gmailRead, gmailSearch } from "../src/gmail.ts";
-import { GMAIL_SCOPE, GoogleSignIn, SignInError } from "../src/google.ts";
-import { browserCommand, type LoginOptions, login, logout, status } from "../src/login.ts";
 import { Denied, isSecret } from "../src/permissions.ts";
 import { Interrupted } from "../src/text.ts";
+import { gmailRead, gmailSearch } from "../src/tools/gmail/index.ts";
+import { browserCommand, type LoginOptions, login, logout, status } from "../src/tools/gmail/login.ts";
+import { GMAIL_SCOPE, GoogleSignIn, SignInError } from "../src/tools/gmail/sign-in.ts";
 import { REAL_SERVER, redirectMail } from "./fake-gmail.ts";
 import { CLIENT, FakeGoogle, SECRETS, writeClientFile } from "./fake-google.ts";
 import { call, FakeOpenAI, text, tools } from "./fake-openai.ts";

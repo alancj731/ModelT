@@ -12,13 +12,13 @@ import {
 } from "node:fs";
 import { dirname, relative } from "node:path";
 import { createTwoFilesPatch, FILE_HEADERS_ONLY } from "diff";
-import { gmailRead, gmailSearch, type MailDetails } from "./gmail.ts";
-import type { GoogleSignIn } from "./google.ts";
-import { describeMemory, type MemoryStore } from "./memory.ts";
-import { isInside, type Permissions, realLocation, SECRET_FOLDERS, SECRET_NAMES } from "./permissions.ts";
-import { execute, type Finished, isInstalled } from "./process.ts";
-import { webSearch } from "./search.ts";
-import { clip } from "./text.ts";
+import { describeMemory, type MemoryStore } from "../memory.ts";
+import { isInside, type Permissions, realLocation, SECRET_FOLDERS, SECRET_NAMES } from "../permissions.ts";
+import { execute, type Finished, isInstalled } from "../process.ts";
+import { clip } from "../text.ts";
+import { gmailRead, gmailSearch, type MailDetails } from "./gmail/index.ts";
+import type { GoogleSignIn } from "./gmail/sign-in.ts";
+import { webSearch } from "./web-search.ts";
 
 const MAX_READ_LINES = 2_000;
 const SKIP_FOLDERS = [".git", "node_modules", ".venv", "__pycache__"];
