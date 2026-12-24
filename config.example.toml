@@ -1,0 +1,30 @@
+# Copy to ~/.config/modelt/config.toml, or run `modelt setup` to have it written for you.
+# API keys never go in this file: api_key_env is the NAME of an environment variable.
+
+default_model = "kimi"
+
+# Any OpenAI-compatible API can be a provider.
+[providers.nvidia]
+base_url = "https://integrate.api.nvidia.com/v1"
+api_key_env = "NVIDIA_API_KEY"
+requests_per_minute = 40 # what users report for the free tier; not an official number
+
+[providers.openrouter]
+base_url = "https://openrouter.ai/api/v1"
+api_key_env = "OPENROUTER_API_KEY"
+
+[providers.ollama] # runs on your own machine, so no key
+base_url = "http://localhost:11434/v1"
+
+[models.kimi]
+provider = "nvidia"
+id = "moonshotai/kimi-k3.1-pro"
+context_window = 128000 # a cautious guess; raise it if you know the real size
+max_tokens = 16384      # optional: longest single reply
+
+[models.glm]
+provider = "nvidia"
+id = "z-ai/glm-5.3-flash"
+context_window = 128000
+# send_reasoning = false              # if the server rejects reasoning_content in requests
+# extra_body = { some_option = true } # extra request fields this model needs

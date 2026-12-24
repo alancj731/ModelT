@@ -1,0 +1,130 @@
+/** Decides what runs straight away and what needs the user's approval. */
+
+import { lstatSync, readlinkSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
+
+export const SECRET_NAMES = [
+  ".env",
+  ".env.*",
+  "*.pem",
+  "*.key",
+  "*.p12",
+  "*.pfx",
+  "id_rsa*",
+  "id_ed25519*",
+  "id_ecdsa*",
+  "credentials*",
+  "secrets.*",
+  ".netrc",
+  ".npmrc",
+  ".pypirc",
+  ".git-credentials",
+];
+const NOT_SECRET = [".env.example", ".env.sample", ".env.template"];
+export const SECRET_FOLDERS = [".aws", ".gnupg", ".kube", ".ssh"];
+
+/** The user said no. The message is passed on to the model. */
+export class Denied extends Error {}
+
+export interface ApprovalRequest {
+  title: string; // what is about to happen
+  detail: string; // the command or diff
+  always: string; // what answering "always" would cover
+}
+
+/** Returns "yes", "always", "no", or any other text, which is a no with an instruction. */
+export type Ask = (request: ApprovalRequest) => Promise<string>;
+
+const secretPatterns = SECRET_NAMES.map(
+  (name) => new RegExp(`^${name.replace(/[.\\+^$()[\]{}|]/g, "\\$&").replaceAll("*", ".*")}$`, "s"),
+);
+
+export function isSecret(path: string): boolean {
+  const name = basename(path).toLowerCase();
+  if (NOT_SECRET.includes(name)) return false;
+  return path.split(sep).some((p) => SECRET_FOLDERS.includes(p)) || secretPatterns.some((p) => p.test(name));
+}
+
+export function isInside(folder: string, path: string): boolean {
+  const way = relative(folder, path);
+  return way !== ".." && !way.startsWith(`..${sep}`) && !isAbsolute(way);
+}
+
+/**
+ * The real location of a path, following every link, even when the end of it does not exist yet.
+ * fs.realpath fails for missing files, and a dangling link must not look like it is inside the project.
+ */
+export function realLocation(path: string, from: string): string {
+  let start = path;
+  if (path === "~" || path.startsWith("~/")) start = homedir() + path.slice(1);
+  const todo = (isAbsolute(start) ? start : `${from}/${start}`).split("/").reverse();
+  let current = "/";
+  let links = 0;
+  while (todo.length > 0) {
+    const part = todo.pop();
+    if (!part || part === ".") continue;
+    if (part === "..") {
+      current = dirname(current);
+      continue;
+    }
+    const next = join(current, part);
+    if (!lstatSync(next, { throwIfNoEntry: false })?.isSymbolicLink()) {
+      current = next;
+      continue;
+    }
+    if (++links > 40) throw new Error(`too many links in ${path}`);
+    const target = readlinkSync(next);
+    if (isAbsolute(target)) current = "/";
+    todo.push(...target.split("/").reverse());
+  }
+  return current;
+}
+
+export class Permissions {
+  readonly root: string;
+  ask: Ask;
+  readonly #allowed = new Set<string>();
+
+  constructor(root: string, ask: Ask) {
+    this.root = root;
+    this.ask = ask;
+  }
+
+  async read(path: string): Promise<void> {
+    if (isInside(this.root, path) && !isSecret(path)) return;
+    const why = isSecret(path) ? "may contain secrets" : "is outside the project";
+    await this.#check(`read ${path}`, {
+      title: `Read ${path} (${why})`,
+      detail: "",
+      always: "reading this path",
+    });
+  }
+
+  async write(path: string, diff: string): Promise<void> {
+    // Files in .git can run code (hooks), so they never fall under "all project files".
+    const ordinary = isInside(this.root, path) && !isSecret(path) && !path.split(sep).includes(".git");
+    await this.#check(ordinary ? "write" : `write ${path}`, {
+      title: `Change ${path}`,
+      detail: diff,
+      always: ordinary ? "all file changes in this project" : "changes to this file",
+    });
+  }
+
+  async shell(command: string): Promise<void> {
+    await this.#check(`shell ${command}`, {
+      title: "Run a command",
+      detail: command,
+      always: "this exact command",
+    });
+  }
+
+  async #check(key: string, request: ApprovalRequest): Promise<void> {
+    if (this.#allowed.has(key)) return;
+    const answer = await this.ask(request);
+    if (answer === "always") this.#allowed.add(key);
+    else if (answer !== "yes") {
+      throw new Denied(`The user declined this.${answer === "no" ? "" : ` They said: ${answer}`}`);
+    }
+  }
+}
