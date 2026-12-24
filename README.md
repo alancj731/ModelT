@@ -1,42 +1,237 @@
 # ModelT
 
-A small coding agent for the terminal. It reads and edits files, runs commands, searches the web and
-remembers things between sessions. You choose the model: Claude, or anything with an OpenAI-compatible
-API, including NVIDIA's free hosted models, OpenRouter, Groq, OpenAI, and Ollama on your own machine.
+A small coding agent for the terminal. You describe a task, and a language model reads your files, edits
+them and runs commands until the task is done. ModelT asks you before it changes or runs anything.
 
-It is a TypeScript version of the Python agent `miniagent`. The two keep their files apart.
+You choose the model: Claude, or anything with an OpenAI-compatible API, such as NVIDIA's free hosted
+models, OpenRouter, Groq, OpenAI, or Ollama on your own machine.
 
-## Start
+ModelT is a TypeScript version of the Python agent `miniagent`. The two keep their files apart.
 
-Needs Linux or macOS, Node 22.18 or newer, and [pnpm](https://pnpm.io). It uses `rg` (ripgrep) for
-searching if you have it.
+- [Setup](#setup)
+- [Using it](#using-it)
+- [Configuration](#configuration)
+- [Safety](#safety)
+- [How it works](#how-it-works)
+- [Development](#development)
+- [Troubleshooting](#troubleshooting)
+
+## Setup
+
+### 1. What you need
+
+| | |
+|---|---|
+| Linux or macOS | Windows is not supported |
+| Node 22.18 or newer | check with `node --version` |
+| [pnpm](https://pnpm.io) | installs the packages |
+| ripgrep (`rg`) | optional: faster search that also respects `.gitignore` |
+
+### 2. Install
+
+In this folder:
 
 ```bash
-pnpm install
-npm install --global .           # puts `modelt` on your PATH, linked to this folder
-export NVIDIA_API_KEY=...        # free key from https://build.nvidia.com
-modelt check                     # tests that the model can really use tools
-cd ~/some/project && modelt
+pnpm install                     # the packages ModelT uses
+npm install --global .           # puts the `modelt` command on your PATH
+modelt --help
 ```
 
-There is no build step: Node runs the TypeScript files directly, so a change here takes effect the next
-time you start `modelt`.
+The second command only makes a link to this folder. There is no build step: Node runs the TypeScript files
+directly, so a change to the code takes effect the next time you start `modelt`. If you move this folder,
+install again.
 
-## Use your own model
-
-`modelt setup` asks for a provider, a model and the name of the variable that holds your key. It writes
-`~/.config/modelt/config.toml`, which you can also edit by hand (see
-[config.example.toml](config.example.toml)). A miniagent config works too, if you copy it there.
-
-To try a model without configuring it, write `provider:model-id`:
+<details>
+<summary>Installing the command with pnpm instead</summary>
 
 ```bash
-modelt check nvidia:z-ai/glm-5.3-flash
-modelt --model ollama:qwen3:8b        # needs a [providers.ollama] entry
+pnpm setup                       # once: adds pnpm's folder to your PATH, by editing ~/.bashrc
+source ~/.bashrc
+pnpm add --global "$PWD"
 ```
 
-Always run `check` first. Not every model handles tools, and free hosted models are sometimes overloaded and
-do not answer at all. You can give `check` several models to see which are working right now.
+Use this if you switch Node versions with nvm, because npm's global commands belong to one Node version.
+Use only one of the two ways, so that you do not end up with two `modelt` commands.
+
+</details>
+
+To uninstall, run `npm uninstall --global modelt` or `pnpm remove --global modelt`. Your settings and
+sessions stay until you delete the folders listed under [Files](#files).
+
+### 3. Add a key
+
+Without a config file, ModelT uses `nvidia/nemotron-3.5-super-vl-120b-a12b` on NVIDIA, which is free to try.
+Get a key from [build.nvidia.com](https://build.nvidia.com) and add this line to `~/.bashrc` with an editor:
+
+```bash
+export NVIDIA_API_KEY=...
+```
+
+Then open a new terminal. To use another provider, see [Configuration](#configuration).
+
+### 4. Check the model
+
+```bash
+modelt check
+```
+
+This tests the three things ModelT depends on: a streamed reply, a tool call, and an answer that uses the
+tool's result. Always do this for a new model, because not every model handles tools. Free hosted models are
+also overloaded at times and may not answer at all. Give it several names to see which work right now:
+
+```bash
+modelt check nvidia:z-ai/glm-5.3-flash nvidia:qwen/qwen4-35b-a3b
+```
+
+### 5. Turn on web search (optional)
+
+ModelT searches the web with [Tavily](https://tavily.com). The free plan has 1,000 credits a month and needs
+no credit card, and each search costs 1 credit.
+
+1. Sign in at [app.tavily.com](https://app.tavily.com) and copy your API key.
+2. Open `~/.bashrc` in an editor, for example with `nano ~/.bashrc`, and add this line:
+
+   ```bash
+   export TAVILY_API_KEY=...
+   ```
+
+3. Open a new terminal, and check that the key is there without showing it:
+
+   ```bash
+   [ -n "$TAVILY_API_KEY" ] && echo "key is set"
+   ```
+
+4. Start `modelt` and ask for something that needs the web, such as "search the web for the latest Node.js
+   release". A line that starts with `● web_search` shows that it works.
+
+Good to know:
+
+- Without a key, the model is not told about the tool at all.
+- It has to be a new session. One that started without the key stays without web search, also after
+  `--resume`.
+- ModelT does not ask before a search, and the search text goes to Tavily.
+- The key is hidden from commands, so `!echo $TAVILY_API_KEY` inside ModelT does not show it. That is on
+  purpose.
+
+## Using it
+
+Start it in the folder of the project you want to work on:
+
+```bash
+cd ~/some/project
+modelt
+```
+
+A session looks like this:
+
+```
+› set the timeout to 30 seconds
+● grep timeout
+  ./client.py:3:timeout = 5
+● read_file client.py
+  4 lines
+● edit_file client.py
+Change /home/you/some/project/client.py
+  --- client.py
+  +++ client.py
+  @@ -1,4 +1,4 @@
+   import http
+
+  -timeout = 5
+  +timeout = 30
+   retries = 3
+[y]es, [n]o, [a]lways (all file changes in this project, until you quit), or type what to do instead
+> y
+  Changed client.py.
+Done. The timeout in client.py is now 30 seconds.
+```
+
+At a question you can also type an instruction, such as `use a constant instead`. That counts as a no, and
+the model gets to read it.
+
+### On the command line
+
+| Command | What it does |
+|---|---|
+| `modelt` | start a session in this folder |
+| `modelt --resume [id]` | continue the last session in this folder, or the one whose id you give |
+| `modelt --model <name>` | use another model this time |
+| `modelt setup` | choose a model and make it the default |
+| `modelt check [name ...]` | test one or more models |
+
+### Inside a session
+
+| Type | What it does |
+|---|---|
+| `/model [name]` | list the models, or switch |
+| `/memory` | list what it remembers |
+| `/forget <id>` | delete a memory |
+| `/compact` | summarize older messages now |
+| `/clear` | start a new session |
+| `/help` | list the commands |
+| `/exit` or Ctrl-D | quit |
+| `!command` | run a command yourself, without being asked; the model sees the output |
+| Ctrl-C | stop the current reply or command; what was already said is kept |
+| Up arrow | bring back something you typed before |
+
+Pasted text with several lines stays one message. The line breaks show as `␤` while you edit.
+
+### Project rules
+
+Put instructions for the model in a file called `AGENTS.md` in the folder where you start ModelT, for
+example "Run the tests with `make test`". They apply to every session you start there after that.
+
+## Configuration
+
+The easiest way is `modelt setup`. It asks for a provider, a model id, a short name and the context window,
+writes `~/.config/modelt/config.toml`, and makes that model the default.
+
+You can also edit the file by hand. This is a complete example, and [config.example.toml](config.example.toml)
+shows more:
+
+```toml
+default_model = "nemotron"
+
+[providers.nvidia]
+base_url = "https://integrate.api.nvidia.com/v1"
+api_key_env = "NVIDIA_API_KEY"      # the NAME of the variable, never the key itself
+requests_per_minute = 40
+
+[models.nemotron]
+provider = "nvidia"
+id = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+context_window = 128000
+
+[models.kimi]                       # a second model; switch with /model kimi
+provider = "nvidia"
+id = "moonshotai/kimi-k3.1-pro"
+context_window = 128000
+```
+
+To change the default later, edit `default_model`. A model name can be a configured one, such as `nemotron`, or
+`provider:model-id` for any other model of a configured provider, such as `nvidia:z-ai/glm-5.3-flash`.
+
+**Provider settings**
+
+| Setting | Meaning |
+|---|---|
+| `base_url` | address of the API, usually ending in `/v1`; optional for Claude |
+| `api_key_env` | name of the environment variable with the key; leave it out if there is none |
+| `api_format` | `"openai"` (default) or `"anthropic"` |
+| `requests_per_minute` | ModelT waits rather than going over this limit |
+
+**Model settings**
+
+| Setting | Meaning |
+|---|---|
+| `provider`, `id` | which provider, and the model's name there |
+| `context_window` | size of the conversation in tokens (default 128000); older messages are summarized at 75% |
+| `max_tokens` | longest single reply |
+| `effort` | Claude only: `low`, `medium` (default), `high`, `xhigh` or `max` |
+| `send_reasoning` | OpenAI format only: set to `false` if the server rejects `reasoning_content` |
+| `extra_body` | extra fields for every request |
+
+Unknown settings are reported as errors, so a typing mistake does not go unnoticed.
 
 ### Claude
 
@@ -48,62 +243,181 @@ ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.co
 modelt check
 ```
 
-- Every step sends the whole conversation again. Prompt caching makes that much cheaper, and it is always on.
-- `context_window` decides when older messages are summarized, so a smaller number costs less.
-- `effort` (`low` to `max`, default `medium`) sets how much work Claude puts into a reply.
-- If Claude's safety system declines a request, Anthropic can retry it on another Claude model. ModelT
-  tells you when that happens. If that fails too, your last message is taken out so that you can go on.
+Every step sends the whole conversation again. Prompt caching makes that much cheaper and is always on, but
+long conversations still cost more. That is why `setup` suggests a `context_window` of 200000, although
+Claude accepts more.
 
-### Switching between Claude and other models
+### Files
 
-A session stays in one API format. When you switch from Claude to another provider or back, ModelT starts
-a new session and offers to take a summary along. You can still resume the old one.
-
-## Commands
-
-| | |
+| Path | Contents |
 |---|---|
-| `modelt --resume [id]` | continue the last session in this folder |
-| `/model [name]` | list or switch models |
-| `/memory`, `/forget <id>` | see or delete memories |
-| `/compact` | summarize older messages now (happens by itself at 75% full) |
-| `/clear` | new session |
-| `!command` | run a command yourself; the model sees the output |
-| Ctrl-C | stop the current reply or command |
+| `~/.config/modelt/config.toml` | your settings |
+| `~/.local/share/modelt/sessions/` | one file per session |
+| `~/.local/share/modelt/memory.db` | what it remembers |
+| `~/.local/share/modelt/history` | what you typed, for the up arrow |
 
-Put project rules in an `AGENTS.md` in the folder where you start ModelT. A session keeps the rules,
-memories and tools it started with, so changes to them apply from the next session.
+`MODELT_CONFIG` sets another config file. `XDG_CONFIG_HOME` and `XDG_DATA_HOME` are respected.
 
 ## Safety
 
-- It asks before every shell command and file change, before reading outside the project, and before
-  opening files that look like secrets.
-- **There is no sandbox.** A command you approve runs with your full permissions, and commands can read
-  anything you can. Read them before saying yes.
-- Your code and command output go to the provider you choose. Check its terms before using private code.
-- Sessions, memories and what you typed are stored unencrypted in `~/.local/share/modelt`, readable only
-  by you.
-- API keys are read from environment variables, never saved, and hidden from commands the agent runs.
+**There is no sandbox.** A command you approve runs with all your permissions, and can read or delete
+anything you can. Read it before you say yes.
 
-## Web search
+| Action | Does it ask? | What "always" covers, until you quit |
+|---|---|---|
+| Read or search files in the project | no | |
+| Read outside the project, or a file that may hold secrets | yes | that path |
+| Change a file in the project | yes, and shows the difference | all file changes in the project |
+| Change a file outside the project, one that may hold secrets, or anything in `.git` | yes, and shows the difference | that file |
+| Run a shell command | yes | that exact command |
+| Search the web, save or search memories | no | |
 
-Set `TAVILY_API_KEY` (from [tavily.com](https://tavily.com)) and sessions you start after that can search
-the web. Without a key the model is not offered the tool.
+- Files that may hold secrets are ones such as `.env`, `*.pem`, `id_rsa` and everything in `.ssh` or `.aws`.
+  Searches skip them.
+- Links are followed before deciding, so a link in the project cannot lead outside unnoticed.
+- Hidden characters in a command are shown as codes, so a command cannot look different from what will run.
+- API keys are read from environment variables and never saved. The variables ModelT uses for keys are hidden
+  from the commands the model runs, but your other variables are not.
+- Your messages, code and command output go to the provider you choose. Check its terms before you use
+  private code.
+- Sessions, memories and history are not encrypted, but only you can read them.
 
 ## How it works
 
-| File | Job |
+### One turn
+
+A language model can only write text. ModelT gives it tools: with every request it sends a list of actions
+the model may ask for. ModelT carries them out and sends back the results, again and again, until the model
+answers without asking for a tool.
+
+```
+ you type a message
+        │
+        ▼
+ is the conversation more than 75% full? ── yes ──► summarize the older messages
+        │                                                      │
+        ▼◄─────────────────────────────────────────────────────┘
+ send the system prompt, the tools and all messages to the model ◄────────┐
+        │                                                                 │
+        ▼                                                                 │
+ show the reply while it arrives                                          │
+        │                                                                 │
+        ▼                                                                 │
+ does it ask for tools? ── yes ──► for each one: check, ask you, run ─────┘
+        │                          and add the result to the conversation
+        no
+        │
+        ▼
+ done, your turn
+```
+
+One time around is called a step, and everything until the final answer is a turn. The size check is made
+before every step. After 50 steps ModelT asks whether to keep going. All of this is in
+[src/loop.ts](src/loop.ts), which is the best place to start reading.
+
+### What the model sees
+
+The model remembers nothing between requests, so each one holds everything it needs:
+
+1. **The system prompt** ([src/prompt.ts](src/prompt.ts)): working rules, the project folder, the date, your
+   `AGENTS.md`, and the 20 newest memories.
+2. **The tools** ([src/tools.ts](src/tools.ts)):
+
+   | Tool | What it does |
+   |---|---|
+   | `read_file` | read a file with line numbers, or list a folder |
+   | `write_file` | create, replace or add to a file |
+   | `edit_file` | replace one exact piece of text |
+   | `grep` | search file contents |
+   | `bash` | run a command, for 2 minutes unless the model asks for more (at most 10) |
+   | `save_memory`, `search_memory` | remember facts between sessions |
+   | `web_search` | search with Tavily, if there is a key |
+
+3. **The messages** so far: yours, its own, and the tool results.
+
+The model has to read an existing file before it can change it, and a change is refused if the file was edited in the
+meantime. Long tool results are shortened in the middle.
+
+### Sessions
+
+Every message is added to the session file as soon as it exists, so a crash loses almost nothing. The first
+line holds the system prompt and the tools. They are sent unchanged for the whole session, even after a
+resume, because newer Claude models reject a conversation whose past was edited, and because prompt caching
+only works when the start stays the same. So changes to `AGENTS.md` or the memories in the system prompt
+apply from your next session. See [ADR 2](docs/adr/0002-session-start-never-changes.md).
+
+### Long conversations
+
+When the conversation fills 75% of `context_window`, the model writes a summary of the older messages. The
+summary replaces them, and roughly the newest quarter stays word for word. The session file keeps everything.
+This is in [src/compaction.ts](src/compaction.ts).
+
+### Memory
+
+Memories are short facts in a SQLite database with word search. Each belongs to one project, unless the model
+saves it for all of them. The newest are in the system prompt, and the model can search for older ones.
+
+### Two API formats
+
+OpenAI-compatible APIs and Anthropic's own API store messages differently. ModelT does not translate between
+them, so a session stays in one format and each provider gets back exactly what it sent. When you switch from
+Claude to another provider or back, ModelT starts a new session and offers to take a summary along. You can
+still resume the old one. See [ADR 1](docs/adr/0001-one-api-format-per-session.md).
+
+### When something goes wrong
+
+| Problem | What ModelT does |
 |---|---|
-| `loop.ts` | the agent loop; start reading here |
-| `api/` | the API formats, `openai.ts` and `anthropic.ts`, and sending and retrying in `connection.ts` |
+| Rate limit | waits 15, 30, then 60 seconds, and tells you |
+| Server error, or no connection | tries again after 2 and 5 seconds |
+| Nothing arrives for 290 seconds | gives up with an explanation |
+| The reply breaks off | asks once more; a half-written command never runs |
+| The conversation is too long | summarizes it and tries again |
+| Claude's safety system declines a request | Anthropic may retry it on another Claude model, and ModelT tells you; if that fails too, your last message is taken out so that you can go on |
+
+## Development
+
+```bash
+pnpm test       # all tests; no key needed, since they use fake model servers
+pnpm check      # types and style
+pnpm fix        # corrects the style
+```
+
+| File in `src/` | Job |
+|---|---|
+| `cli.ts` | the command line |
+| `app.ts` | the chat and its `/` commands |
+| `loop.ts` | the agent loop |
+| `api/` | the two API formats, `openai.ts` and `anthropic.ts`, and sending and retrying in `connection.ts` |
 | `tools.ts`, `process.ts` | the tools, and running commands |
 | `permissions.ts` | what needs approval |
 | `session.ts`, `compaction.ts` | saving and resuming, summarizing |
-| `memory.ts`, `search.ts` | long-term memory, web search |
-| `config.ts`, `prompt.ts` | models, and the system prompt |
-| `app.ts`, `terminal.ts`, `input.ts` | the chat, what you see, what you type |
-| `check.ts`, `setup.ts`, `cli.ts` | the `check` and `setup` commands, and the command line |
+| `memory.ts`, `search.ts` | memories, web search |
+| `config.ts`, `prompt.ts` | settings, and the system prompt |
+| `terminal.ts`, `input.ts`, `history.ts` | what you see, what you type, what you typed before |
+| `check.ts`, `setup.ts` | the `check` and `setup` commands |
+| `text.ts` | small helpers for text and time |
 
-[GLOSSARY.md](GLOSSARY.md) explains the words used in the code, and [docs/adr](docs/adr) the decisions
-behind it. `pnpm test` runs the tests, which need no key because they use a fake model server.
-`pnpm check` checks types and style.
+- **To add a tool**, add its definition and a case in `#dispatch`, both in `src/tools.ts`. If it can change
+  something or reveal private data, it must ask through `permissions.ts` first.
+- **To add an API format**, write a `MessageFormat` and a `ModelClient` (see `src/api/types.ts`), and add
+  them to `src/api/index.ts` and to `API_FORMATS` in `src/config.ts`.
+- [GLOSSARY.md](GLOSSARY.md) explains the words used in the code, and [docs/adr](docs/adr) the main decisions.
+- Node only removes the types and does not check them. Use syntax it can remove (no `enum`), and write `.ts`
+  in imports.
+
+## Troubleshooting
+
+| You see | Do this |
+|---|---|
+| `Tavily returned an error (401)` | the Tavily key is wrong; copy it again |
+| The model says it cannot search the web | set `TAVILY_API_KEY` (step 5), then start a new session, not `--resume` |
+| `modelt: command not found` | install the command again (step 2); after changing Node versions this is normal with npm |
+| `The configured global bin directory ... is not in PATH` | run `pnpm setup`, then `source ~/.bashrc` |
+| `No API key for 'nvidia'` | set the variable it names, then open a new terminal |
+| `Access was refused` | the key is wrong or has expired |
+| `accepted the request but sent nothing back` | the model is overloaded; try later, or another one with `/model` |
+| `Model '...' was not found` | check the id; `modelt setup` lists what the provider offers |
+| `expected one get_code call` from `modelt check` | this model does not handle tools well enough; use another |
+| `The conversation is too long for this model` | set a lower `context_window` for it |
+| `Problem in .../config.toml` | the message names the setting to correct |

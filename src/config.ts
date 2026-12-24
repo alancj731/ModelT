@@ -67,12 +67,17 @@ export const PRESETS: readonly Provider[] = [
 
 /** Used when there is no config file yet. */
 export const BUILTIN = `\
-default_model = "kimi"
+default_model = "nemotron"
 
 [providers.nvidia]
 base_url = "https://integrate.api.nvidia.com/v1"
 api_key_env = "NVIDIA_API_KEY"
 requests_per_minute = 40
+
+[models.nemotron]
+provider = "nvidia"
+id = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+context_window = 128000
 
 [models.kimi]
 provider = "nvidia"

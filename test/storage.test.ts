@@ -116,7 +116,8 @@ test("a cut never splits calls from results", () => {
 
 test("config models and shorthand", () => {
   const config = parseConfig(BUILTIN);
-  assert.equal(config.resolve().id, "moonshotai/kimi-k3.1-pro");
+  assert.equal(config.resolve().id, "nvidia/nemotron-3.5-super-vl-120b-a12b");
+  assert.equal(config.resolve("kimi").id, "moonshotai/kimi-k3.1-pro");
   assert.equal(config.resolve("nvidia:z-ai/glm-5.3-flash").id, "z-ai/glm-5.3-flash");
   assert.throws(() => config.resolve("nope"), /Unknown model/);
   assert.throws(() => config.resolve("nvidia:"), /Unknown model/);

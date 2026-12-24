@@ -1,7 +1,7 @@
 # Copy to ~/.config/modelt/config.toml, or run `modelt setup` to have it written for you.
 # API keys never go in this file: api_key_env is the NAME of an environment variable.
 
-default_model = "kimi"
+default_model = "nemotron"
 
 # Any OpenAI-compatible API can be a provider. Claude is set up further down.
 [providers.nvidia]
@@ -16,10 +16,15 @@ api_key_env = "OPENROUTER_API_KEY"
 [providers.ollama] # runs on your own machine, so no key
 base_url = "http://localhost:11434/v1"
 
+[models.nemotron]
+provider = "nvidia"
+id = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+context_window = 128000 # a cautious guess; raise it if you know the real size
+
 [models.kimi]
 provider = "nvidia"
 id = "moonshotai/kimi-k3.1-pro"
-context_window = 128000 # a cautious guess; raise it if you know the real size
+context_window = 128000
 max_tokens = 16384      # optional: longest single reply
 
 [models.glm]
