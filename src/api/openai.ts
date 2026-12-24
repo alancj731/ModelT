@@ -2,7 +2,7 @@
 
 import { randomUUID } from "node:crypto";
 import OpenAI from "openai";
-import { apiKey, type Model } from "../config.ts";
+import { apiKey, type Model, type Provider } from "../config.ts";
 import { clip } from "../text.ts";
 import type { ToolDefinition } from "../tools/definitions.ts";
 import {
@@ -127,10 +127,10 @@ class ToolCallBuilder {
   }
 }
 
-export function connectOpenAI(model: Model): OpenAI {
+export function connectOpenAI(provider: Provider): OpenAI {
   return new OpenAI({
-    baseURL: model.provider.baseUrl,
-    apiKey: apiKey(model.provider) ?? "not-needed", // local servers ignore it, but the SDK wants a value
+    baseURL: provider.baseUrl,
+    apiKey: apiKey(provider) ?? "not-needed", // local servers ignore it, but the SDK wants a value
     maxRetries: 0, // the SDK retries without telling anyone; Connection does it visibly
     logLevel: "off",
   });
@@ -145,7 +145,7 @@ export class OpenAIClient implements ModelClient {
 
   constructor(model: Model, options: ConnectionOptions = {}) {
     this.model = model;
-    this.#sdk = connectOpenAI(model);
+    this.#sdk = connectOpenAI(model.provider);
     this.#connection = new Connection(model, options);
   }
 

@@ -134,6 +134,56 @@ test("switching models keeps the session, and resuming uses the last one", async
   assert.equal(readdirSync(sessions).length, 1);
 });
 
+test("listing models asks once, suggests names, and leaves the session alone", async (t) => {
+  const { server, modelt, sessions } = await start(t);
+  server.models = ["model-one", "lab/glm-5", "text-embedding-3"];
+  server.replies = [text("a"), text("b")];
+  const lines = ["/help", "hi", "/model glm-5", "/model", "/model ? embed", "/model glm-5", "/model", "hi"];
+  const { out } = await modelt([], ...lines);
+  assert.match(out, /\/model \? <text> search/);
+  assert.match(
+    out,
+    /\* one {2}\(model-one via fake\)\n {2}two .*\n\nfake offers 1 more:\n {2}fake:lab\/glm-5\n/,
+  );
+  assert.match(out, /fake:text-embedding-3 {2}\(cannot chat\)/);
+  assert.equal(out.match(/Unknown model 'glm-5'/g)?.length, 2);
+  assert.equal(out.match(/Similar: fake:lab\/glm-5$/gm)?.length, 1); // not before the list was loaded
+  assert.equal(server.listings.length, 1);
+  assert.doesNotMatch(out, /sekrit/);
+
+  // The model sees nothing of it, and the session file does not either.
+  assert.equal(server.requests.length, 2);
+  assert.deepEqual(
+    server.requests[1].messages.slice(1).map((m: { content: string }) => m.content),
+    ["hi", "a", "hi"],
+  );
+  const [file = ""] = readdirSync(sessions);
+  assert.doesNotMatch(readFileSync(join(sessions, file), "utf8"), /glm-5|embedding/);
+});
+
+test("Ctrl-C stops loading the models, but not the session", async (t) => {
+  const { server, project, env } = await start(t);
+  server.models = "silent";
+  server.replies = [text("still here")];
+  const child = spawn(CLI, [], { cwd: project, env });
+  t.after(() => child.kill("SIGKILL"));
+  let out = "";
+  child.stdout.setEncoding("utf8").on("data", (data) => {
+    out += data;
+  });
+  const closed = new Promise((resolve) => child.on("close", resolve));
+  const asked = new Promise<void>((resolve) => {
+    server.onListing = resolve;
+  });
+  child.stdin.write("/model\n");
+  await asked;
+  child.kill("SIGINT");
+  child.stdin.end("hi\n");
+  assert.equal(await closed, 0, out);
+  assert.match(out, /\* one .*Stopped\..*still here/s);
+  assert.doesNotMatch(out, /no answer within/);
+});
+
 test("mistakes on the command line are explained", async (t) => {
   const { modelt, env } = await start(t);
   const cases: [string[], number, RegExp][] = [

@@ -1,6 +1,6 @@
 /** A local stand-in for an OpenAI-compatible model server, with scripted replies. */
 
-import { createServer, type Server, type ServerResponse } from "node:http";
+import { createServer, type IncomingHttpHeaders, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
 type Json = Record<string, unknown>;
@@ -56,6 +56,11 @@ export function error(status: number, message: string): ErrorReply {
 export class FakeOpenAI {
   replies: FakeReply[] = [];
   readonly requests: Request[] = [];
+  /** The ids that it lists, an error, or how it hangs: before it answers, or in the middle of the list. */
+  models: unknown[] | ErrorReply | "silent" | "half" = ["fake-model"];
+  /** The headers of each request for the list. */
+  readonly listings: IncomingHttpHeaders[] = [];
+  onListing: () => void = () => {};
   readonly #server: Server;
 
   private constructor(server: Server) {
@@ -67,7 +72,16 @@ export class FakeOpenAI {
     const fake = new FakeOpenAI(server);
     server.on("request", async (request, response) => {
       if (request.method === "GET") {
-        sendJson(response, 200, { object: "list", data: [{ id: "fake-model", object: "model" }] });
+        fake.listings.push(request.headers);
+        const { models } = fake;
+        if (models === "half")
+          response.writeHead(200, { "Content-Type": "application/json" }).write('{"data":[');
+        else if (Array.isArray(models)) {
+          sendJson(response, 200, { object: "list", data: models.map((id) => ({ id, object: "model" })) });
+        } else if (models !== "silent") {
+          sendJson(response, models.status, { error: { message: models.message } });
+        }
+        fake.onListing();
         return;
       }
       const chunks: Buffer[] = [];

@@ -6,7 +6,7 @@
  */
 
 import Anthropic from "@anthropic-ai/sdk";
-import { ANTHROPIC_URL, apiKey, type Model } from "../config.ts";
+import { ANTHROPIC_URL, apiKey, type Model, type Provider } from "../config.ts";
 import { clip, messageOf } from "../text.ts";
 import {
   Connection,
@@ -231,14 +231,15 @@ const SIGN_IN =
   "(installing ant: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart), " +
   "or set ANTHROPIC_API_KEY.";
 
+export const isSignInError = (error: unknown) => error instanceof Anthropic.CredentialsError;
+
 function explainSignIn(error: unknown): string | undefined {
   if (!(error instanceof Anthropic.CredentialsError)) return undefined;
   const missing = error.message.startsWith("Could not resolve authentication");
   return missing ? SIGN_IN : `Signing in to Claude failed: ${messageOf(error)}`;
 }
 
-function connectAnthropic(model: Model, onData: () => void = () => {}): Anthropic {
-  const { provider } = model;
+function connectAnthropic(provider: Provider, onData: () => void = () => {}): Anthropic {
   // Without a key the SDK looks for the user's own sign-in, which only Anthropic itself may see.
   const official = new URL(provider.baseUrl).origin === ANTHROPIC_URL;
   const key = apiKey(provider) ?? (official ? undefined : "not-needed");
@@ -265,13 +266,13 @@ function connectAnthropic(model: Model, onData: () => void = () => {}): Anthropi
 }
 
 /** The ids of the Claude models that this account can use. */
-export async function listClaudeModels(model: Model): Promise<string[]> {
+export async function listClaudeModels(provider: Provider, signal?: AbortSignal): Promise<string[]> {
   const ids: string[] = [];
   try {
-    const sdk = connectAnthropic(model);
-    for await (const { id } of sdk.models.list({}, { timeout: 20_000 })) ids.push(id);
+    const sdk = connectAnthropic(provider);
+    for await (const { id } of sdk.models.list({}, { timeout: 20_000, signal })) ids.push(id);
   } catch (error) {
-    throw new Error(explainSignIn(error) ?? messageOf(error));
+    throw new Error(explainSignIn(error) ?? messageOf(error), { cause: error });
   }
   return ids;
 }
@@ -290,7 +291,7 @@ export class AnthropicClient implements ModelClient {
   constructor(model: Model, options: ConnectionOptions = {}) {
     this.model = model;
     this.#notify = options.notify ?? (() => {});
-    this.#sdk = connectAnthropic(model, () => this.#heard());
+    this.#sdk = connectAnthropic(model.provider, () => this.#heard());
     this.#connection = new Connection(model, options);
   }
 

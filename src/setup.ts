@@ -7,7 +7,6 @@ import {
   configPath,
   DEFAULT_CONTEXT_WINDOW,
   loadConfig,
-  type Model,
   PRESETS,
   type Provider,
 } from "./config.ts";
@@ -61,16 +60,8 @@ async function newProvider(ui: Terminal, name: string): Promise<Provider> {
 }
 
 async function showModels(ui: Terminal, provider: Provider): Promise<void> {
-  const model: Model = {
-    name: "",
-    id: "",
-    provider,
-    contextWindow: DEFAULT_CONTEXT_WINDOW,
-    sendReasoning: true,
-    extraBody: {},
-  };
   try {
-    const ids = await listModels(model);
+    const ids = await listModels(provider);
     ui.say(`${ids.length} models available:\n  ${ids.slice(0, MOST_SHOWN).join("\n  ")}`);
     if (ids.length > MOST_SHOWN) ui.say(`  ... and ${ids.length - MOST_SHOWN} more`);
   } catch (error) {

@@ -307,7 +307,9 @@ the model gets to read it.
 
 | Type | What it does |
 |---|---|
-| `/model [name]` | list the models, or switch |
+| `/model` | list your models and [what your providers offer](#finding-a-model) |
+| `/model <name>` | switch to another model |
+| `/model ? <text>` | search everything that your providers offer, such as `/model ? glm` |
 | `/memory` | list what it remembers |
 | `/forget <id>` | delete a memory |
 | `/compact` | summarize older messages now |
@@ -319,6 +321,33 @@ the model gets to read it.
 | Up arrow | bring back something you typed before |
 
 Pasted text with several lines stays one message. The line breaks show as `␤` while you edit.
+
+### Finding a model
+
+`/model` first shows the models from your configuration, with `*` at the current one. Below them it lists what each
+provider offers right now, written the way you can type it:
+
+```
+› /model
+* nemotron  (nvidia/nemotron-3.5-super-vl-120b-a12b via nvidia)
+  kimi  (moonshotai/kimi-k3.1-pro via nvidia)
+
+nvidia offers 2 more:
+  nvidia:qwen/qwen4-35b-a3b
+  nvidia:z-ai/glm-5.3-flash
+  1 left out because they cannot chat, such as embedding models. A search finds them.
+```
+
+- ModelT asks all configured providers at the same time, except those whose key is not set. One that fails or does
+  not answer within 5 seconds gets a short line, and Ctrl-C stops the loading.
+- It shows at most 40 models for each provider. `/model ? <text>` searches all of them. With several words, all have
+  to be in the name.
+- Models whose id clearly says that they cannot chat, such as embedding, reranking, speech and image models, are only
+  counted. A search still finds them.
+- A list is kept until you quit ModelT, so new models appear after a restart. If you mistype a name, ModelT suggests
+  similar ones from the lists it already has.
+- Being listed does not mean that a model works well with tools. Test it with `modelt check <name>`.
+- Listing and searching send nothing to a model and add nothing to the session.
 
 ### Project rules
 
@@ -353,7 +382,8 @@ context_window = 128000
 ```
 
 To change the default later, edit `default_model`. A model name can be a configured one, such as `nemotron`, or
-`provider:model-id` for any other model of a configured provider, such as `nvidia:z-ai/glm-5.3-flash`.
+`provider:model-id` for any other model of a configured provider, such as `nvidia:z-ai/glm-5.3-flash`. Inside a
+session, [`/model`](#finding-a-model) shows which there are.
 
 **Provider settings**
 
@@ -560,6 +590,7 @@ pnpm fix        # corrects the style
 | `memory.ts` | the store for memories |
 | `config.ts`, `prompt.ts` | settings, and the system prompt |
 | `terminal.ts`, `input.ts`, `history.ts` | what you see, what you type, what you typed before |
+| `models.ts` | what `/model` lists, searches and suggests |
 | `check.ts`, `setup.ts` | the `check` and `setup` commands |
 | `text.ts` | small helpers for text and time |
 
@@ -602,7 +633,7 @@ pnpm fix        # corrects the style
 | `No API key for 'nvidia'` | set the variable it names, then open a new terminal |
 | `Access was refused` | the key is wrong or has expired |
 | `accepted the request but sent nothing back` | the model is overloaded; try later, or another one with `/model` |
-| `Model '...' was not found` | check the id; `modelt setup` lists what the provider offers |
+| `Model '...' was not found` | check the id; `/model` lists what the provider offers |
 | `expected one get_code call` from `modelt check` | this model does not handle tools well enough; use another |
 | `The conversation is too long for this model` | set a lower `context_window` for it |
 | `Problem in .../config.toml` | the message names the setting to correct |
