@@ -21,7 +21,7 @@ import { basename, dirname, join } from "node:path";
 import { formatFor } from "./api/index.ts";
 import type { Message, MessageFormat } from "./api/types.ts";
 import type { ApiFormat } from "./config.ts";
-import type { ToolDefinition } from "./tools/index.ts";
+import type { ToolDefinition } from "./tools/definitions.ts";
 
 export const SUMMARY_HEADER =
   "Summary of the conversation so far (older messages were removed to save space):\n\n";

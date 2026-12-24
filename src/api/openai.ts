@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import OpenAI from "openai";
 import { apiKey, type Model } from "../config.ts";
 import { clip } from "../text.ts";
-import type { ToolDefinition } from "../tools/index.ts";
+import type { ToolDefinition } from "../tools/definitions.ts";
 import {
   Connection,
   type ConnectionOptions,

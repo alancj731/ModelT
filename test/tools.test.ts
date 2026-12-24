@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { Denied, isSecret, realLocation } from "../src/permissions.ts";
 import { clip } from "../src/text.ts";
-import { ToolError } from "../src/tools/index.ts";
+import { ToolError } from "../src/tools/definitions.ts";
 import { makeWorkspace, setEnv } from "./helpers.ts";
 
 test("edits only what was read and is unambiguous", async (t) => {
