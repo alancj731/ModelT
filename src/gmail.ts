@@ -3,7 +3,7 @@
 import { asObject, type GoogleSignIn, isToken, type Json, SignInError } from "./google.ts";
 import { decodeEntities, htmlToText } from "./html.ts";
 import { BadAnswer, callTool, list, ToolRefused, text } from "./mcp.ts";
-import { Interrupted, messageOf } from "./text.ts";
+import { Interrupted, localTime, messageOf } from "./text.ts";
 
 /** An OAuth access token with the gmail.readonly scope. If it is set, it is used instead of the sign-in. */
 export const GMAIL_KEY = "GMAIL_ACCESS_TOKEN";
@@ -31,6 +31,7 @@ export class GmailError extends Error {
 /** What a message says about itself. Its sender wrote all of this, so none of it can be trusted. */
 export interface MailDetails {
   from: string;
+  /** In local time, or as Google gave it if that is not a timestamp. */
   date: string;
   subject: string;
 }
@@ -176,8 +177,23 @@ function sender(message: Json): string {
   return name ? `${name} <${address}>` : address;
 }
 
+/** The form that Google documents. `Date.parse` alone would find a date in almost any text with a number. */
+const TIMESTAMP = /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)$/;
+
+/** In milliseconds, or undefined without a usable date. */
+function timeOf(message: Json): number | undefined {
+  const date = text(message.date);
+  const time = TIMESTAMP.test(date) ? Date.parse(date) : Number.NaN;
+  return Number.isNaN(time) ? undefined : time;
+}
+
+function shownDate(message: Json): string {
+  const time = timeOf(message);
+  return time === undefined ? text(message.date) : localTime(new Date(time));
+}
+
 function details(message: Json): MailDetails {
-  return { from: sender(message), date: text(message.date), subject: text(message.subject) };
+  return { from: sender(message), date: shownDate(message), subject: text(message.subject) };
 }
 
 function summary(message: Json): string {
@@ -200,9 +216,17 @@ function bodyOf(message: Json): string {
   return text(message.plaintextBody) || htmlToText(text(message.htmlBody)) || snippet(message);
 }
 
+/** For sorting. Messages without a usable date go last. */
+function newestFirst(a: Json, b: Json): number {
+  const [timeA, timeB] = [timeOf(a), timeOf(b)];
+  if (timeA === undefined || timeB === undefined)
+    return Number(timeA === undefined) - Number(timeB === undefined);
+  return timeB - timeA;
+}
+
 interface Conversation {
   id: string;
-  messages: Json[]; // newest first
+  messages: Json[]; // newest first, whatever order Google used
   /** How many there are, which can be more than the search returned. */
   count: number;
 }
@@ -210,7 +234,7 @@ interface Conversation {
 function conversation(thread: Json): Conversation {
   const messages = list(thread.messages)
     .filter((message) => text(message.id))
-    .reverse();
+    .sort(newestFirst);
   const { messageCount } = thread;
   const count = Number.isSafeInteger(messageCount) ? (messageCount as number) : 0;
   return { id: text(thread.id), messages, count: Math.max(count, messages.length) };

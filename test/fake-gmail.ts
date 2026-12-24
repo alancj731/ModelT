@@ -16,7 +16,7 @@ export interface FakeMessage extends Json {
 
 export interface FakeThread {
   id: string;
-  messages: FakeMessage[]; // oldest first
+  messages: FakeMessage[]; // sent in this order; a search returns only the last 5
 }
 
 export interface Call {

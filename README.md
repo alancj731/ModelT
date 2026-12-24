@@ -185,7 +185,8 @@ Good to know:
   ModelT shows only the id and says that the sender and subject are not known.
 - Whoever sent an email chose what those three say, so they can be false. Very long ones are shortened.
 - Gmail finds whole conversations. A search can therefore also list messages that do not match it themselves, and it
-  says how many messages of these conversations it left out. Dates are in UTC.
+  says how many messages of these conversations it left out.
+- Dates are in the time zone of your computer, with the offset from UTC, such as `2026-12-24 04:00 -06:00`.
 - Google leaves out mail that it finds suspicious, such as phishing. With a Google Workspace account it can also
   leave out or refuse mail that needs an extra approval, because ModelT cannot show Google's approval forms. That
   may happen without a note in the search results. The administrator sets these rules.
