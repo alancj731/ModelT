@@ -86,7 +86,7 @@ async function failure(work: Promise<unknown>): Promise<Error> {
 /** Puts the text of the email together again from what was on the screen. */
 function bodyShown(shown: string): string {
   const lines = shown.split("\n").map((line) => line.slice(2));
-  const from = lines.findIndex((line) => line.startsWith("Text, "));
+  const from = lines.findIndex((line) => /^(Text|HTML), /.test(line));
   const text: string[] = [];
   for (const line of lines.slice(from + 1)) {
     if (line.startsWith("|")) text.push(line.slice(2));
@@ -193,6 +193,48 @@ test("a draft is only saved, and says so", async (t) => {
   assert.deepEqual(gmail.tools(), ["create_draft"]);
   assert.deepEqual(gmail.calls[0]?.args, { ...MAIL, to: [MAIL.to] });
   assert.match(shown(), /^Save this email as a draft in your Gmail \(it is not sent\)/);
+});
+
+test("HTML goes into the field for HTML, and its whole source is shown", async (t) => {
+  const { tools, gmail, answers, shown } = await start(t);
+  const link = `<a href="https://example.com/?q=${"x".repeat(80)}">menu</a>`;
+  const body = `<h1>Lunch</h1>\n<!-- hidden -->\n<p style="display:none">secret</p>\n<p>See the ${link}</p>`;
+  const { to, subject } = MAIL;
+  for (const [tool, name] of [
+    ["gmail_send", "send_message"],
+    ["gmail_draft", "create_draft"],
+  ] as const) {
+    const before = shown().length;
+    answers.push("y");
+    await tools.run(tool, { ...MAIL, body: body.replaceAll("\n", "\r\n"), html: true });
+    assert.equal(gmail.calls.at(-1)?.tool, name);
+    assert.deepEqual(gmail.calls.at(-1)?.args, { to: [to], subject, htmlBody: body }); // no `body`
+    const out = shown().slice(before);
+    assert.match(out, /\n {2}Format: HTML\. .*source.*\n {2}HTML, 4 lines /);
+    assert.equal(bodyShown(out), body);
+    for (const line of out.split("\n")) assert(widthOf(line) <= 80, line);
+  }
+  // Without the flag, tags are only text.
+  answers.push("y");
+  await tools.run("gmail_send", { ...MAIL, body, html: false });
+  assert.deepEqual(gmail.calls.at(-1)?.args, { to: [to], subject, body });
+});
+
+test("HTML has the same limits, and a no sends nothing", async (t) => {
+  const { tools, answers, shown, contacts } = await start(t);
+  const html = true;
+  const long = "<p>x</p>\n".repeat(250);
+  assert.match(
+    (await failure(tools.run("gmail_send", { ...MAIL, body: long, html }))).message,
+    /too long to show/,
+  );
+  await assert.rejects(tools.run("gmail_send", { ...MAIL, body: " ", html }), /body must not be empty/);
+  await assert.rejects(tools.run("gmail_send", { ...MAIL, html: "page" }), /html must be a boolean/);
+  assert.equal(shown(), "");
+  answers.push("n");
+  await assert.rejects(tools.run("gmail_send", { ...MAIL, body: "<p>x</p>\n".repeat(20), html }), Denied);
+  assert.match(shown(), /End of the HTML\. Once more, this goes to:\n {2}To: ann@/);
+  assert.equal(contacts(), 0);
 });
 
 test("anything but yes contacts nobody, and 'always' is not a yes", async (t) => {
