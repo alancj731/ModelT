@@ -8,7 +8,7 @@ import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { GMAIL_SCOPE, type GoogleHosts } from "../src/tools/gmail/sign-in.ts";
-import { FakeGmail, googleError } from "./fake-gmail.ts";
+import { FakeGmail, googleError, SEND_PATH } from "./fake-gmail.ts";
 
 /** Everything that must never be shown. */
 export const SECRETS = {
@@ -35,7 +35,8 @@ export class FakeGoogle {
   revokeReply: Reply = { status: 200, body: {} };
   #count = 0;
   #server = createServer(async (request, response) => {
-    if (request.url === "/mcp") return this.gmail.handle(request, response);
+    if (request.url === "/mcp" || request.url === `/mcp${SEND_PATH}`)
+      return this.gmail.handle(request, response);
     let text = "";
     for await (const chunk of request) text += chunk;
     const path = request.url ?? "";

@@ -225,3 +225,16 @@ test("the latest question is kept word for word", async (t) => {
   await agent.run(question);
   assert(server.requests[1].messages.at(-1).content.endsWith(question));
 });
+
+test("an interrupt can say what may have been done already", async (t) => {
+  const { agent, server, ui, tools: toolbox } = await start(t);
+  const note = "It is NOT KNOWN whether the email was sent.";
+  server.replies = [tools([call("bash", { command: "x" })])];
+  t.mock.method(toolbox, "run", () => Promise.reject(new Interrupted(note)));
+  await agent.run("go");
+  assert.equal(ui.notices.at(-1), `Stopped. ${note}`);
+  assert.match(
+    JSON.stringify(agent.session.messages),
+    /Not finished: Interrupted by the user\. It is NOT KNOWN/,
+  );
+});

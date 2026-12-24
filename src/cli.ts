@@ -21,7 +21,8 @@ modelt --model <name>      use this model: a configured name, or provider:model-
 modelt setup               choose the model to use
 modelt check [name ...]    test that a model works with ModelT
 modelt gmail login [file]  sign in to Gmail; the first time with the JSON file of your Google client
-modelt gmail status        say whether Gmail is set up
+modelt gmail login --send  the same, and also allow drafts and sending; ModelT asks about every email
+modelt gmail status        say whether Gmail is set up, and whether sending is on
 modelt gmail logout        sign out of Gmail`;
 
 class UsageError extends Error {}
@@ -33,6 +34,7 @@ function readArguments() {
       options: {
         model: { type: "string" },
         resume: { type: "boolean" },
+        send: { type: "boolean" },
         help: { type: "boolean", short: "h" },
       },
     });
@@ -44,11 +46,14 @@ function readArguments() {
 
 /** Returns the exit code. */
 async function main(ui: Terminal): Promise<number> {
-  const { model, resume, help, positionals } = readArguments();
+  const { model, resume, send = false, help, positionals } = readArguments();
   const [first, ...others] = positionals;
   if (help) {
     ui.say(USAGE);
     return 0;
+  }
+  if (send && (resume || first !== "gmail" || others[0] !== "login")) {
+    throw new UsageError("--send only belongs to gmail login");
   }
   if (resume) {
     if (others.length > 0) throw new UsageError("--resume takes at most one session id");
@@ -73,14 +78,14 @@ async function main(ui: Terminal): Promise<number> {
       return working.length > 0 ? 0 : 1;
     }
     case "gmail":
-      await gmail(ui, others);
+      await gmail(ui, others, send);
       return 0;
     default:
       throw new UsageError(`Unknown command: ${first}`);
   }
 }
 
-async function gmail(ui: Terminal, [action, ...others]: string[]): Promise<void> {
+async function gmail(ui: Terminal, [action, ...others]: string[], send: boolean): Promise<void> {
   if (action === undefined) throw new UsageError("gmail needs one of: login, status, logout");
   if (action !== "login" && action !== "status" && action !== "logout") {
     throw new UsageError(`Unknown command: gmail ${action}`);
@@ -97,7 +102,7 @@ async function gmail(ui: Terminal, [action, ...others]: string[]): Promise<void>
   };
   process.on("SIGINT", stop);
   try {
-    await login(ui, signIn, others[0], { signal: controller.signal });
+    await login(ui, signIn, others[0], { signal: controller.signal, send });
   } finally {
     process.off("SIGINT", stop);
   }

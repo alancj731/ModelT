@@ -6,6 +6,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  rmSync,
   statSync,
   symlinkSync,
   writeFileSync,
@@ -16,8 +17,8 @@ import { Denied, isSecret } from "../src/permissions.ts";
 import { Interrupted } from "../src/text.ts";
 import { gmailRead, gmailSearch } from "../src/tools/gmail/index.ts";
 import { browserCommand, type LoginOptions, login, logout, status } from "../src/tools/gmail/login.ts";
-import { GMAIL_SCOPE, GoogleSignIn, SignInError } from "../src/tools/gmail/sign-in.ts";
-import { REAL_SERVER, redirectMail } from "./fake-gmail.ts";
+import { GMAIL_SCOPE, GoogleSignIn, SEND_SCOPE, SignInError } from "../src/tools/gmail/sign-in.ts";
+import { REAL_SERVER, redirectMail, SEND_PATH, SEND_SERVER } from "./fake-gmail.ts";
 import { CLIENT, FakeGoogle, SECRETS, writeClientFile } from "./fake-google.ts";
 import { call, FakeOpenAI, text, tools } from "./fake-openai.ts";
 import { makeWorkspace, setEnv, temporaryFolder } from "./helpers.ts";
@@ -105,7 +106,8 @@ test("signs in with PKCE and saves the client and refresh token", async (t) => {
   assert.match(google.tokenRequests[0]?.code_verifier ?? "", /^[\w-]{43,128}$/);
   assert.equal(google.tokenRequests[0]?.redirect_uri, asked.get("redirect_uri"));
 
-  assert.deepEqual(signIn.load(), SAVED);
+  assert.deepEqual(signIn.load(), { ...SAVED, scopes: [GMAIL_SCOPE] });
+  assert.equal(signIn.canSend(), false);
   assert.equal(statSync(signIn.path).mode & 0o777, 0o600);
   assert.deepEqual(readdirSync(join(started.folder, "data")), ["gmail-login.json"]);
   assert(shown.some((line) => line.startsWith(`${google.url}/authorize?`)));
@@ -167,6 +169,64 @@ test("explains a refusal, and a missing permission", async (t) => {
   assert.equal(google.tokenRequests.length, 0);
   google.scope = "openid";
   assert.match((await failedLogin(started, back({}))).message, /did not grant permission to read Gmail/);
+});
+
+test("asks for sending only with --send, and saves what was allowed", async (t) => {
+  const started = await start(t);
+  const { google, signIn, shown } = started;
+  let asked: string | null = "";
+  let page = "";
+  const browse = async (address: string) => {
+    asked = new URL(address).searchParams.get("scope");
+    page = await (await fetch(google.approve(address))).text();
+  };
+  google.scope = `openid ${SEND_SCOPE} ${GMAIL_SCOPE}`;
+  await tryLogin(started, browse, { send: true });
+  assert.equal(asked, `${GMAIL_SCOPE} ${SEND_SCOPE}`);
+  assert.deepEqual(signIn.load()?.scopes, [GMAIL_SCOPE, SEND_SCOPE]);
+  assert.equal(signIn.canSend(), true);
+  assert.match(page, /write drafts and send email/);
+
+  // Signing in without it turns sending off, even if Google still allows it.
+  await tryLogin(started, browse);
+  assert.equal(asked, GMAIL_SCOPE);
+  assert.equal(signIn.canSend(), false);
+  assert.match(shown.join("\n"), /Sending is now off in ModelT, but Google still has.*modelt gmail logout/);
+  assert.doesNotMatch(page, /send/);
+  assertNoSecrets(shown.join("\n") + page);
+});
+
+test("a refused permission leaves the existing sign-in as it was", async (t) => {
+  const started = await start(t);
+  const { google, signIn, shown } = started;
+  const back = (changes: Record<string, string>) => (address: string) =>
+    fetch(google.approve(address, changes));
+  for (const scopes of [undefined, [GMAIL_SCOPE], [GMAIL_SCOPE, SEND_SCOPE]]) {
+    signIn.save({ ...SAVED, refreshToken: "1//earlier", scopes });
+    const before = readFileSync(signIn.path, "utf8");
+    google.scope = GMAIL_SCOPE; // the box for sending was not ticked
+    await assert.rejects(
+      tryLogin(started, back({}), { send: true }),
+      /did not grant permission to write drafts/,
+    );
+    google.scope = SEND_SCOPE;
+    await assert.rejects(tryLogin(started, back({}), { send: true }), /did not grant permission to read/);
+    const denied = back({ code: "", error: "access_denied" });
+    await assert.rejects(tryLogin(started, denied, { send: true }), /Access was refused/);
+    assert.equal(readFileSync(signIn.path, "utf8"), before);
+  }
+  assertNoSecrets(shown.join("\n"));
+});
+
+test("a damaged list of permissions does not allow sending", async (t) => {
+  const { signIn } = await start(t);
+  signIn.save(SAVED);
+  const saved = JSON.parse(readFileSync(signIn.path, "utf8"));
+  for (const scopes of [undefined, null, SEND_SCOPE, [], [1, `${SEND_SCOPE}x`], { 0: SEND_SCOPE }]) {
+    writeFileSync(signIn.path, JSON.stringify({ ...saved, scopes }));
+    assert(signIn.isSaved());
+    assert.equal(signIn.canSend(), false);
+  }
 });
 
 test("stops when time is up, or on Ctrl-C", async (t) => {
@@ -346,7 +406,11 @@ test("says how Gmail is set up", async (t) => {
   assert.match(shown.at(-1) ?? "", /not set up/);
   signIn.save(SAVED);
   status(ui, signIn);
-  assert.match(shown.at(-1) ?? "", /set up with a Google sign-in/);
+  assert.match(shown.at(-2) ?? "", /set up with a Google sign-in/);
+  assert.match(shown.at(-1) ?? "", /Sending is off.*modelt gmail login --send/); // saved by an earlier version
+  signIn.save({ ...SAVED, scopes: [GMAIL_SCOPE, SEND_SCOPE] });
+  status(ui, signIn);
+  assert.match(shown.at(-1) ?? "", /Sending is on/);
   writeFileSync(signIn.path, `{"refreshToken": "${SECRETS.refresh}`);
   status(ui, signIn);
   assert.match(shown.at(-1) ?? "", /damaged/);
@@ -456,7 +520,8 @@ async function commandLine(t: TestContext) {
 globalThis.fetch = (url, init) => {
   const to = String(url)
     .replace("https://oauth2.googleapis.com", "${google.url}")
-    .replace("${REAL_SERVER}", "${google.mail}");
+    .replace("${REAL_SERVER}", "${google.mail}")
+    .replace("${SEND_SERVER}", "${google.mail}${SEND_PATH}");
   if (!to.startsWith("http://127.0.0.1:")) throw new TypeError("not in a test: " + to);
   return real(to, init);
 };
@@ -538,6 +603,45 @@ test("the command line: signing in, using Gmail and signing out", { timeout: 60_
   assertNoSecrets([...outputs, ...saved, JSON.stringify(model.requests)].join("\n"));
 });
 
+test("the command line: turning sending on, using it and turning it off", { timeout: 60_000 }, async (t) => {
+  const { google, model, folder, run, address } = await commandLine(t);
+  const signIn = async (...args: string[]) => {
+    const signingIn = run(["gmail", "login", ...args]);
+    await fetch(google.approve(await address()));
+    rmSync(join(folder, "opened"));
+    const { code, out } = await signingIn.done;
+    assert.equal(code, 0, out);
+    return out;
+  };
+  google.scope = `${GMAIL_SCOPE} ${SEND_SCOPE}`;
+  const on = await signIn("--send", writeClientFile(folder));
+  assert.match(on, /write drafts and send email/);
+  assert.match((await run(["gmail", "status"]).done).out, /Sending is on/);
+
+  const mail = { to: "ann@example.com", subject: "Lunch", body: "At noon?" };
+  model.replies = [tools([call("gmail_send", mail)]), text("Done.")];
+  const chat = await run([], "write to Ann", "y").done;
+  assert.match(
+    chat.out,
+    /SEND this email now.*To: ann@example\.com.*\| At noon\?.*Sent\. Message id.*Done\./s,
+  );
+  assert.deepEqual(google.gmail.calls[0]?.args, { ...mail, to: [mail.to] });
+  const names = (request: { tools: { function: { name: string } }[] }) =>
+    request.tools.map((tool) => tool.function.name);
+  assert.deepEqual(names(model.requests[0]).slice(-2), ["gmail_send", "gmail_draft"]);
+
+  const off = await signIn();
+  assert.match(off, /Sending is now off/);
+  assert.match((await run(["gmail", "status"]).done).out, /Sending is off/);
+  model.replies = [tools([call("gmail_send", mail)]), text("It is off."), text("New.")];
+  const resumed = await run(["--resume"], "again", "y").done;
+  assert.match(resumed.out, /Sending is not turned on/);
+  assert.equal(google.gmail.calls.length, 1);
+  await run([], "hi").done;
+  assert(!names(model.requests.at(-1)).includes("gmail_send"));
+  assertNoSecrets([on, chat.out, off, resumed.out, JSON.stringify(model.requests)].join("\n"));
+});
+
 test("the command line: Ctrl-C and wrong arguments", { timeout: 60_000 }, async (t) => {
   const { folder, run, address } = await commandLine(t);
   const signingIn = run(["gmail", "login", writeClientFile(folder)]);
@@ -552,6 +656,8 @@ test("the command line: Ctrl-C and wrong arguments", { timeout: 60_000 }, async 
     [["gmail", "login", "a", "b"], 2, /at most one file/],
     [["gmail", "status", "now"], 2, /takes no arguments/],
     [["gmail", "logout", "now"], 2, /takes no arguments/],
+    [["gmail", "status", "--send"], 2, /--send only belongs to gmail login/],
+    [["--send"], 2, /--send only belongs to gmail login/],
     [["gmail", "login"], 1, /The first time/],
     [["gmail", "login", "none.json"], 1, /Cannot read the client file/],
   ];

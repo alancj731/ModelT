@@ -16,6 +16,7 @@ import { findSession, Session, SUMMARY_HEADER } from "./session.ts";
 import type { Terminal } from "./terminal.ts";
 import { clip, Interrupted, today } from "./text.ts";
 import { gmailKey } from "./tools/gmail/index.ts";
+import { maySend } from "./tools/gmail/send.ts";
 import { GoogleSignIn } from "./tools/gmail/sign-in.ts";
 import { offeredTools, Toolbox } from "./tools/index.ts";
 import { searchKey } from "./tools/web-search.ts";
@@ -83,7 +84,11 @@ export class App {
       model: model.name,
       date: today(),
       system: buildSystemPrompt(this.#cwd, this.#memory.recent().map(describeMemory)),
-      tools: offeredTools(searchKey() !== "", gmailKey() !== "" || this.#signIn.isSaved()),
+      tools: offeredTools(
+        searchKey() !== "",
+        gmailKey() !== "" || this.#signIn.isSaved(),
+        maySend(this.#signIn),
+      ),
     });
   }
 

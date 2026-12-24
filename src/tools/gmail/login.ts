@@ -17,6 +17,7 @@ import {
   type OAuthClient,
   readClientFile,
   redeem,
+  SEND_SCOPE,
   SignInError,
 } from "./sign-in.ts";
 
@@ -29,6 +30,8 @@ export interface LoginOptions {
   signal?: AbortSignal;
   open?: (address: string) => void;
   timeLimit?: number;
+  /** Also ask for the permission to write drafts and send. */
+  send?: boolean;
 }
 
 /** Signs in and saves the result. The client file is only needed if none was saved before. */
@@ -38,7 +41,9 @@ export async function login(
   clientFile?: string,
   options: LoginOptions = {},
 ): Promise<void> {
-  const { signal, open = openBrowser, timeLimit = TIME_LIMIT } = options;
+  const { signal, open = openBrowser, timeLimit = TIME_LIMIT, send = false } = options;
+  const scopes = send ? [GMAIL_SCOPE, SEND_SCOPE] : [GMAIL_SCOPE];
+  const couldSend = signIn.canSend();
   const client = clientFile === undefined ? signIn.load()?.client : readClientFile(clientFile);
   if (!client) {
     throw new SignInError(
@@ -53,20 +58,35 @@ export async function login(
     open(address);
   };
   try {
-    await throughBrowser(client, signIn.hosts, { signal, timeLimit, show }, (refreshToken) =>
-      signIn.save({ client, refreshToken }),
+    // Only what was asked for is saved, so that sending stays off without --send, whatever Google granted.
+    await throughBrowser(client, signIn.hosts, { signal, timeLimit, show, scopes }, (refreshToken) =>
+      signIn.save({ client, refreshToken, scopes }),
     );
   } catch (error) {
     if (error instanceof Interrupted)
       ui.notice("Stopped. The sign-in was not finished, and nothing was saved.");
     throw error;
   }
-  ui.say(`Signed in. ModelT can now read your Gmail. The sign-in is saved in ${signIn.path}`, "green");
+  ui.say(`Signed in. ${allowed(scopes)} The sign-in is saved in ${signIn.path}`, "green");
+  if (send) ui.say("It shows you every email and asks, before it saves a draft or sends anything.");
+  else if (couldSend) {
+    ui.notice(
+      "Sending is now off in ModelT, but Google still has your earlier permission for it. To withdraw that as " +
+        "well, run `modelt gmail logout`, and then sign in again with the JSON file of your client.",
+    );
+  }
   if (clientFile !== undefined) {
     ui.say(`ModelT does not need ${clientFile} any more. If you keep it, keep it out of git.`);
   }
   if (gmailKey()) ui.notice(`${GMAIL_KEY} is set, and is used instead of this sign-in until you unset it.`);
+  if (gmailKey() && send) ui.notice("ModelT cannot send email or save drafts while that variable is set.");
   ui.say("The Gmail tools are there in sessions that you start from now on.");
+}
+
+function allowed(scopes: string[]): string {
+  return scopes.includes(SEND_SCOPE)
+    ? "ModelT can now read your Gmail, write drafts and send email."
+    : "ModelT can now read your Gmail.";
 }
 
 /** Says what is set up, without contacting Google. */
@@ -81,8 +101,14 @@ export function status(ui: Screen, signIn: GoogleSignIn): void {
   if (gmailKey()) {
     ui.say(`Gmail is set up with ${GMAIL_KEY}.`);
     if (saved) ui.say("There is also a Google sign-in, which is not used while that variable is set.");
+    ui.say("Sending is off: ModelT cannot send email or save drafts with that variable.");
   } else if (saved) {
     ui.say(`Gmail is set up with a Google sign-in, saved in ${signIn.path}`);
+    if (signIn.canSend()) {
+      ui.say("Sending is on: ModelT can save drafts and send email, and asks you about every single one.");
+    } else {
+      ui.say("Sending is off: ModelT can only read. `modelt gmail login --send` turns it on.");
+    }
   } else if (!problem) {
     ui.say("Gmail is not set up. Run `modelt gmail login` to sign in with Google.");
   }
@@ -118,13 +144,14 @@ interface BrowserOptions {
   signal?: AbortSignal;
   timeLimit: number;
   show: (address: string) => void;
+  scopes: string[];
 }
 
 /** The authorization code flow for desktop apps, with PKCE. The server runs only as long as this does. */
 async function throughBrowser(
   client: OAuthClient,
   hosts: GoogleHosts,
-  { signal, timeLimit, show }: BrowserOptions,
+  { signal, timeLimit, show, scopes }: BrowserOptions,
   save: (refreshToken: string) => void,
 ): Promise<void> {
   const stopped = new AbortController();
@@ -146,7 +173,7 @@ async function throughBrowser(
       client_id: client.id,
       redirect_uri: redirectUri,
       response_type: "code",
-      scope: GMAIL_SCOPE,
+      scope: scopes.join(" "),
       code_challenge: createHash("sha256").update(verifier).digest("base64url"),
       code_challenge_method: "S256",
       state,
@@ -157,12 +184,12 @@ async function throughBrowser(
     server.close(); // one answer is enough
     try {
       const code = codeFrom(query, state);
-      save(await redeem(client, { code, verifier, redirectUri }, hosts, stopped.signal));
+      save(await redeem(client, { code, verifier, redirectUri, scopes }, hosts, stopped.signal));
     } catch (error) {
       await showPage(response, 400, "Sign-in failed", "Go back to the terminal to see what went wrong.");
       throw error;
     }
-    await showPage(response, 200, "Signed in", "ModelT can now read your Gmail. You can close this page.");
+    await showPage(response, 200, "Signed in", `${allowed(scopes)} You can close this page.`);
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener("abort", interrupt);

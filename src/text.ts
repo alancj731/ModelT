@@ -4,8 +4,12 @@ import { setTimeout as delay } from "node:timers/promises";
 
 /** The user pressed Ctrl-C. */
 export class Interrupted extends Error {
-  constructor() {
-    super("Interrupted by the user.");
+  /** What the user and the model still have to know, for example if something may have been done already. */
+  readonly note: string;
+
+  constructor(note = "") {
+    super(`Interrupted by the user.${note && ` ${note}`}`);
+    this.note = note;
   }
 }
 
@@ -53,7 +57,7 @@ export function oneLine(text: string, limit: number): string {
     .replace(/^ | $/g, "")
     .replace(/[\p{Cc}\p{Cf}]/gu, code);
   const characters = [...shown];
-  if (characters.reduce((sum, c) => sum + columns(c), 0) <= limit) return shown;
+  if (widthOf(shown) <= limit) return shown;
   const mark = "[...]";
   const fitting = (from: string[]) => {
     const taken: string[] = [];
@@ -67,6 +71,41 @@ export function oneLine(text: string, limit: number): string {
   };
   const end = fitting(characters.toReversed()).reverse();
   return [...fitting(characters), mark, ...end].join("");
+}
+
+// Everything that cannot be seen, or that looks like a normal space without being one. Such characters could carry
+// data out in an email that looks harmless. This is stricter than HIDDEN, and spaces at the end count as well.
+const UNSEEN =
+  /[^\S ]|[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]| +$/gu;
+
+/**
+ * Shows one line completely, with codes for what cannot be seen, in parts that fit in `limit` columns. We do this
+ * because a terminal would start the rest of a long line at the left edge, where it could look like our own text.
+ */
+export function wrapped(line: string, limit: number): string[] {
+  const parts = [""];
+  let room = limit;
+  for (const c of line.replace(UNSEEN, (found) => [...found].map(code).join(""))) {
+    room -= columns(c);
+    if (room < 0) {
+      parts.push("");
+      room = limit - columns(c);
+    }
+    parts[parts.length - 1] += c;
+  }
+  return parts;
+}
+
+/** Marks every line, so that none can look like our own text: "|" starts a line, ":" continues a long one. */
+export function quoted(text: string, limit: number): string[] {
+  return text
+    .split("\n")
+    .flatMap((line) => wrapped(line, limit).map((part, i) => `${i === 0 ? "|" : ":"} ${part}`));
+}
+
+/** Columns that a line needs in the terminal, at most. */
+export function widthOf(line: string): number {
+  return [...line].reduce((sum, c) => sum + columns(c), 0);
 }
 
 function pad(n: number): string {

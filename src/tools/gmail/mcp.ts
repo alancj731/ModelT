@@ -41,6 +41,17 @@ export class ToolRefused extends Error {
   }
 }
 
+/** The server wants an answer from the user before it does anything. */
+export class FormRequired extends ToolRefused {
+  /** In the server's words, and not checked yet. */
+  readonly result: Json;
+
+  constructor(result: Json) {
+    super(undefined, { status: "input_required" });
+    this.result = result;
+  }
+}
+
 /** The answer does not follow the protocol, or is too large. The message is safe to show. */
 export class BadAnswer extends Error {}
 
@@ -50,19 +61,23 @@ export interface ToolCall {
   tool: string;
   args: Json;
   signal: AbortSignal;
+  /** Tells the server that the user can answer its forms. Without it, the server has to refuse such calls. */
+  forms?: boolean;
+  /** The user's answer to a form. The tool and its arguments have to be the same as before. */
+  answer?: { requestState: string; inputResponses: Json };
 }
 
 let lastId = 0;
 
 /** Calls one tool and returns its structured result. */
-export async function callTool({ url, token, tool, args, signal }: ToolCall): Promise<Json> {
+export async function callTool(call: ToolCall): Promise<Json> {
+  const { url, token, tool, args, signal, forms = false, answer: given = {} } = call;
   const id = ++lastId;
   const method = "tools/call";
   const _meta = {
     "io.modelcontextprotocol/protocolVersion": PROTOCOL,
     "io.modelcontextprotocol/clientInfo": { name: "ModelT", version: "0.1.0" },
-    // Without "elicitation", the server has to refuse whatever needs an approval of its own.
-    "io.modelcontextprotocol/clientCapabilities": {},
+    "io.modelcontextprotocol/clientCapabilities": forms ? { elicitation: { form: {} } } : {},
   };
   const response = await fetch(url, {
     method: "POST",
@@ -74,7 +89,12 @@ export async function callTool({ url, token, tool, args, signal }: ToolCall): Pr
       "Mcp-Method": method,
       "Mcp-Name": tool,
     },
-    body: JSON.stringify({ jsonrpc: "2.0", id, method, params: { name: tool, arguments: args, _meta } }),
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id,
+      method,
+      params: { name: tool, arguments: args, ...given, _meta },
+    }),
     redirect: "error",
     signal,
   });
@@ -92,7 +112,7 @@ export async function callTool({ url, token, tool, args, signal }: ToolCall): Pr
 
 function resultOf(result: Json): Json {
   const { resultType = "complete", structuredContent, isError } = result;
-  if (resultType === "input_required") throw inputRequired();
+  if (resultType === "input_required") throw new FormRequired(result);
   if (resultType !== "complete") throw new BadAnswer("it has a type that ModelT does not know");
   const texts = list(result.content).map((part) => (part.type === "text" ? text(part.text) : ""));
   if (isError) {
@@ -102,10 +122,6 @@ function resultOf(result: Json): Json {
   const data = isObject(structuredContent) ? structuredContent : parseJson(texts.find(Boolean) ?? "");
   if (!data) throw new BadAnswer("it has no result");
   return data;
-}
-
-function inputRequired(): ToolRefused {
-  return new ToolRefused(undefined, { status: "input_required" });
 }
 
 /** The JSON-RPC answer to one request, from a JSON body or an event stream. */
@@ -122,7 +138,7 @@ async function answerTo(id: number, response: Response): Promise<Json> {
   for await (const event of eventsOf(response)) {
     const message = parseJson(event) ?? {};
     if (typeof message.method === "string") {
-      if (message.id !== undefined) throw inputRequired(); // a request to us, as in older revisions
+      if (message.id !== undefined) throw new FormRequired({}); // a request to us, as in older revisions
     } else if (message.id === id || (message.error != null && message.id == null)) {
       return message;
     }
@@ -170,7 +186,7 @@ function isPlainCode(code: string): boolean {
   return code.length <= 50 && /^(-\d{5}|[A-Za-z]+(_[A-Za-z]+)*)$/.test(code);
 }
 
-function isObject(value: unknown): value is Json {
+export function isObject(value: unknown): value is Json {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 

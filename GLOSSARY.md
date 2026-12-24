@@ -21,7 +21,7 @@ Replacing older messages with a summary in what the model sees. The session keep
 _Avoid_: Truncation, pruning
 
 **Approval**:
-The user's answer to a request to do something: yes, always, no, or no with an instruction. "Always" lasts until the agent quits.
+The user's answer to a request to do something: yes, always, no, or no with an instruction. "Always" lasts until the agent quits. Email is written and sent one approval at a time, without "always".
 _Avoid_: Permission, confirmation
 
 **Provider**:

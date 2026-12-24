@@ -4,13 +4,12 @@ import { styleText } from "node:util";
 import type { EventKind } from "./api/types.ts";
 import { EndOfInput, type LineReader } from "./input.ts";
 import type { UI } from "./loop.ts";
-import type { ApprovalRequest } from "./permissions.ts";
-import { clip, visible } from "./text.ts";
+import { type ApprovalRequest, MAX_DETAIL_LINES } from "./permissions.ts";
+import { clip, visible, widthOf } from "./text.ts";
 
 type Style = Parameters<typeof styleText>[0];
-export type Output = NodeJS.WritableStream & { isTTY?: boolean };
+export type Output = NodeJS.WritableStream & { isTTY?: boolean; columns?: number };
 
-const MAX_DIFF_LINES = 400;
 const FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 const CLEAR_LINE = "\r\x1b[2K";
 const ANSWERS = new Map(
@@ -115,24 +114,46 @@ export class Terminal implements UI {
   }
 
   async ask(request: ApprovalRequest): Promise<string> {
-    this.say(request.title, ["bold", "yellow"]);
     const lines = request.detail ? visible(request.detail).split("\n") : [];
+    const once = request.always === undefined;
+    if (once) this.#assertFits(lines);
+    this.say(request.title, ["bold", "yellow"]);
     const colours = new Map<string, Style>([
       ["+", "green"],
       ["-", "red"],
       ["@", "cyan"],
     ]);
-    for (const line of lines.slice(0, MAX_DIFF_LINES)) {
+    for (const line of lines.slice(0, MAX_DETAIL_LINES)) {
       const style = lines.length > 1 ? colours.get(line[0] ?? "") : undefined;
       this.#output.write(`${this.#style(style, `  ${line}`)}\n`);
     }
-    if (lines.length > MAX_DIFF_LINES) {
-      this.notice(`  ${lines.length - MAX_DIFF_LINES} more lines are NOT shown.`);
+    if (lines.length > MAX_DETAIL_LINES) {
+      this.notice(`  ${lines.length - MAX_DETAIL_LINES} more lines are NOT shown.`);
     }
-    this.say(`[y]es, [n]o, [a]lways (${request.always}, until you quit), or type what to do instead`, "dim");
+    const always = once ? "" : ` [a]lways (${request.always}, until you quit),`;
+    this.say(`[y]es, [n]o,${always} or type what to do instead`, "dim");
     while (true) {
-      const answer = await this.#answer();
-      if (answer) return ANSWERS.get(answer.toLowerCase()) ?? answer;
+      const typed = await this.#answer(once);
+      if (!typed) continue;
+      const answer = ANSWERS.get(typed.toLowerCase()) ?? typed;
+      if (!once || answer !== "always") return answer;
+      this.notice('There is no "always" for this, so that counts as a no.');
+      return "no";
+    }
+  }
+
+  /** The user must see all of it, and no line may be wrapped, because its rest could look like our own text. */
+  #assertFits(lines: string[]): void {
+    if (lines.length > MAX_DETAIL_LINES) {
+      throw new Error(`this needs more than ${MAX_DETAIL_LINES} lines, so the user cannot be asked about it`);
+    }
+    const { columns } = this.#output;
+    const needed = Math.max(0, ...lines.map(widthOf)) + 2;
+    if (columns && columns < needed) {
+      throw new Error(
+        `the terminal is too narrow to ask the user about this. It has ${columns} columns and needs ${needed}. ` +
+          "Nothing was done. The user can make the window wider, and then ask for it again",
+      );
     }
   }
 
@@ -141,9 +162,10 @@ export class Terminal implements UI {
     return ["y", "yes"].includes((await this.#answer()).toLowerCase());
   }
 
-  async #answer(): Promise<string> {
+  /** With `fresh`, what was typed before the question does not count. */
+  async #answer(fresh = false): Promise<string> {
     try {
-      return (await this.#input.read("> ")).trim();
+      return (await this.#input.read("> ", [], fresh)).trim();
     } catch (error) {
       if (error instanceof EndOfInput) return "no"; // nobody there to approve
       throw error;

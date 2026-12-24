@@ -139,6 +139,46 @@ test("text typed early is kept for the next question", async () => {
   assert.equal(await reader.read("> "), "second");
 });
 
+test("what was typed early cannot answer a question that needs a fresh answer", async () => {
+  const { input, reader } = makeKeyboard();
+  input.write("y\ry\r"); // both arrive before the question, the second one in what is left of the first read
+  assert.equal(await reader.read("> "), "y");
+  input.write("y\r");
+  let done = false;
+  const line = reader.read("> ", [], true).then((answer) => {
+    done = true;
+    return answer;
+  });
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert(!done, "an early key answered the question");
+  input.write("n\r");
+  assert.equal(await line, "n");
+  const stopped = reader.read("> ", [], true);
+  input.write("\x03");
+  await assert.rejects(stopped, Interrupted);
+});
+
+test("a request without 'always' asks for a fresh answer, and does not offer it", async () => {
+  const fresh: (boolean | undefined)[] = [];
+  const output = new PassThrough();
+  let shown = "";
+  output.on("data", (data) => {
+    shown += data;
+  });
+  const reader: LineReader = {
+    async read(_prompt, _history, isFresh) {
+      fresh.push(isFresh);
+      return "y";
+    },
+  };
+  const ui = new Terminal(output, reader);
+  await ui.ask(REQUEST);
+  await ui.ask({ title: "t", detail: "d" });
+  assert.deepEqual(fresh, [false, true]);
+  await new Promise(setImmediate);
+  assert.equal(shown.match(/\[a\]lways/g)?.length, 1);
+});
+
 test("editing keys and history work", async () => {
   const { input, reader } = makeKeyboard();
   const UP = "\x1b[A";

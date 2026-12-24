@@ -5,8 +5,11 @@ import type { AddressInfo } from "node:net";
 import type { TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
-/** The only address that ModelT may use for mail. */
+/** The only addresses that ModelT may use for mail: this one, and the other one only for sending. */
 export const REAL_SERVER = "https://gmailmcp.googleapis.com/mcp/v1self";
+export const SEND_SERVER = "https://gmailmcp.googleapis.com/mcp/v1";
+/** Where the fake one stands in for SEND_SERVER, after its own address. */
+export const SEND_PATH = "/v1";
 
 type Json = Record<string, unknown>;
 
@@ -25,6 +28,8 @@ export interface Call {
   token: string;
   id: number;
   body: string;
+  /** The user's answer to a form. */
+  answer?: { requestState?: unknown; inputResponses?: unknown };
 }
 
 /** The HTTP answer. A string is sent as it is. */
@@ -99,7 +104,9 @@ export class FakeGmail {
     }
     const { id, params } = JSON.parse(body);
     const token = request.headers.authorization?.replace("Bearer ", "") ?? "";
+    const { requestState, inputResponses } = params;
     const call: Call = { tool: params.name, args: params.arguments, token, id, body };
+    if (requestState !== undefined) call.answer = { requestState, inputResponses };
     this.calls.push(call);
     this.mostBusy = Math.max(this.mostBusy, ++this.#busy);
     await delay(5);
@@ -110,6 +117,8 @@ export class FakeGmail {
   }
 
   #read({ tool, args }: Call): Json {
+    if (tool === "send_message") return result({ id: "sent1", threadId: "t1" });
+    if (tool === "create_draft") return result({ id: "r-1", threadId: "t1", messageId: "m9" });
     if (tool === "search_threads") {
       const threads = this.threads.slice(0, args.pageSize as number).map(({ id, messages }) => ({
         id,
@@ -126,7 +135,7 @@ export class FakeGmail {
 }
 
 /** What the 2026-07-28 revision and Google's guide require of every request. */
-function check({ method, headers }: IncomingMessage, body: string): string | undefined {
+function check({ method, headers, url }: IncomingMessage, body: string): string | undefined {
   const { jsonrpc, id, method: called, params } = JSON.parse(body || "{}");
   const meta = params?._meta ?? {};
   if (method !== "POST" || jsonrpc !== "2.0" || typeof id !== "number") return "not a JSON-RPC request";
@@ -136,9 +145,13 @@ function check({ method, headers }: IncomingMessage, body: string): string | und
   if (headers["mcp-protocol-version"] !== "2026-07-28") return "mcp-protocol-version";
   if (headers["mcp-method"] !== called || headers["mcp-name"] !== params.name) return "mirrored headers";
   if (meta["io.modelcontextprotocol/protocolVersion"] !== "2026-07-28") return "protocolVersion";
-  if (JSON.stringify(meta["io.modelcontextprotocol/clientCapabilities"]) !== "{}")
+  const sends = params.name === "send_message";
+  if (sends !== (url ?? "").endsWith(SEND_PATH)) return `${params.name} at the wrong address`;
+  const capabilities = sends ? '{"elicitation":{"form":{}}}' : "{}";
+  if (JSON.stringify(meta["io.modelcontextprotocol/clientCapabilities"]) !== capabilities)
     return "clientCapabilities";
-  if ("inputResponses" in params || "requestState" in params) return "answered for the user";
+  if ("inputResponses" in params !== "requestState" in params) return "half an answer";
+  if ("inputResponses" in params && !sends) return "answered for the user";
   return undefined;
 }
 
@@ -146,7 +159,8 @@ function check({ method, headers }: IncomingMessage, body: string): string | und
 export function redirectMail(t: TestContext, url: string): void {
   const real = globalThis.fetch;
   t.mock.method(globalThis, "fetch", (to: string, init?: RequestInit) => {
-    if (to !== REAL_SERVER && !to.startsWith("http://127.0.0.1:")) throw new Error(`not in a test: ${to}`);
-    return real(to === REAL_SERVER ? url : to, init);
+    const known: Record<string, string> = { [REAL_SERVER]: url, [SEND_SERVER]: url + SEND_PATH };
+    if (!known[to] && !to.startsWith("http://127.0.0.1:")) throw new Error(`not in a test: ${to}`);
+    return real(known[to] ?? to, init);
   });
 }

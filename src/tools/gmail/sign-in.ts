@@ -19,6 +19,8 @@ import { basename, dirname, join } from "node:path";
 import { Interrupted, messageOf } from "../../text.ts";
 
 export const GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.readonly";
+/** For drafts and sending. Google has no smaller permission that covers both, and replies. */
+export const SEND_SCOPE = "https://www.googleapis.com/auth/gmail.compose";
 /** permissions.ts treats every name that starts with this as a secret, which includes the unfinished file. */
 export const SIGN_IN_FILE = "gmail-login.json";
 const TIMEOUT = 30_000;
@@ -46,6 +48,8 @@ export interface OAuthClient {
 export interface SavedSignIn {
   client: OAuthClient;
   refreshToken: string;
+  /** What Google allowed. Earlier versions did not save this, and could only read. */
+  scopes?: string[];
 }
 
 /** Something is wrong with the sign-in. The message is safe to show to the user and the model. */
@@ -145,12 +149,14 @@ export interface Redeemable {
   code: string;
   verifier: string;
   redirectUri: string;
+  /** What was asked for. All of it has to be granted. */
+  scopes: string[];
 }
 
 /** Exchanges the code from the browser for a refresh token. */
 export async function redeem(
   client: OAuthClient,
-  { code, verifier, redirectUri }: Redeemable,
+  { code, verifier, redirectUri, scopes }: Redeemable,
   hosts: GoogleHosts,
   signal: AbortSignal,
 ): Promise<string> {
@@ -165,9 +171,16 @@ export async function redeem(
   if (!answer.ok) throw refused(answer, "Google no longer accepts this sign-in. Please try again.");
   accessTokenOf(answer.body); // only checked; the first request gets a new one
   const { scope, refresh_token: refreshToken } = answer.body;
-  if (typeof scope !== "string" || !scope.split(" ").includes(GMAIL_SCOPE)) {
+  const granted = typeof scope === "string" ? scope.split(" ") : [];
+  if (!granted.includes(GMAIL_SCOPE)) {
     throw new SignInError(
       "Google did not grant permission to read Gmail. Try again, and tick the box for Gmail if there is one.",
+    );
+  }
+  if (scopes.some((each) => !granted.includes(each))) {
+    throw new SignInError(
+      "Google did not grant permission to write drafts and send email, so this sign-in was not saved. " +
+        "Try again and tick all boxes, or leave out --send to only read.",
     );
   }
   if (!filled(refreshToken)) throw new SignInError("Google's reply had no refresh token");
@@ -202,7 +215,7 @@ export class GoogleSignIn {
       if (asObject(error).code === "ENOENT") return undefined;
       throw new SignInError(`Cannot read the saved Google sign-in: ${messageOf(error)}`);
     }
-    const { client, refreshToken } = parseJson(text) ?? {};
+    const { client, refreshToken, scopes } = parseJson(text) ?? {};
     const { id, secret } = asObject(client);
     if (!filled(id) || !(secret === undefined || filled(secret)) || !filled(refreshToken)) {
       throw new SignInError(
@@ -210,13 +223,23 @@ export class GoogleSignIn {
           "Run `modelt gmail login client.json` to replace it.",
       );
     }
-    return { client: { id, secret }, refreshToken };
+    const known = Array.isArray(scopes) ? scopes.filter(filled) : [GMAIL_SCOPE];
+    return { client: { id, secret }, refreshToken, scopes: known };
   }
 
   /** Whether there is a usable file. Does not contact Google. */
   isSaved(): boolean {
     try {
       return this.load() !== undefined;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Whether the saved sign-in also allows drafts and sending. Does not contact Google. */
+  canSend(): boolean {
+    try {
+      return this.load()?.scopes?.includes(SEND_SCOPE) ?? false;
     } catch {
       return false;
     }
