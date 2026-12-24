@@ -1,8 +1,8 @@
 # ModelT
 
 A small coding agent for the terminal. It reads and edits files, runs commands, searches the web and
-remembers things between sessions. You choose the model: any OpenAI-compatible API works, including
-NVIDIA's free hosted models, OpenRouter, Groq, OpenAI, and Ollama on your own machine.
+remembers things between sessions. You choose the model: Claude, or anything with an OpenAI-compatible
+API, including NVIDIA's free hosted models, OpenRouter, Groq, OpenAI, and Ollama on your own machine.
 
 It is a TypeScript version of the Python agent `miniagent`. The two keep their files apart.
 
@@ -35,8 +35,29 @@ modelt check nvidia:z-ai/glm-5.3-flash
 modelt --model ollama:qwen3:8b        # needs a [providers.ollama] entry
 ```
 
-Run `check` first. Not every model handles tools, and free hosted models are sometimes overloaded and
+Always run `check` first. Not every model handles tools, and free hosted models are sometimes overloaded and
 do not answer at all. You can give `check` several models to see which are working right now.
+
+### Claude
+
+Run `modelt setup` and choose `anthropic`. It suggests Claude Opus 5.6, which costs $4 per million input
+tokens and $20 per million output tokens, and which Anthropic only offers with 30-day data retention.
+
+```bash
+ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
+modelt check
+```
+
+- Every step sends the whole conversation again. Prompt caching makes that much cheaper, and it is always on.
+- `context_window` decides when older messages are summarized, so a smaller number costs less.
+- `effort` (`low` to `max`, default `medium`) sets how much work Claude puts into a reply.
+- If Claude's safety system declines a request, Anthropic can retry it on another Claude model. ModelT
+  tells you when that happens. If that fails too, your last message is taken out so that you can go on.
+
+### Switching between Claude and other models
+
+A session stays in one API format. When you switch from Claude to another provider or back, ModelT starts
+a new session and offers to take a summary along. You can still resume the old one.
 
 ## Commands
 
@@ -74,7 +95,7 @@ the web. Without a key the model is not offered the tool.
 | File | Job |
 |---|---|
 | `loop.ts` | the agent loop; start reading here |
-| `api/` | everything about API formats: `openai.ts`, and sending and retrying in `connection.ts` |
+| `api/` | the API formats, `openai.ts` and `anthropic.ts`, and sending and retrying in `connection.ts` |
 | `tools.ts`, `process.ts` | the tools, and running commands |
 | `permissions.ts` | what needs approval |
 | `session.ts`, `compaction.ts` | saving and resuming, summarizing |

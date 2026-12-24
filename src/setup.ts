@@ -15,13 +15,16 @@ import type { Terminal } from "./terminal.ts";
 import { messageOf } from "./text.ts";
 
 const MOST_SHOWN = 60;
+const CLAUDE = "claude-opus-5-6";
+/** Claude accepts far more, but every step reads the whole conversation again, which costs money. */
+const CLAUDE_WINDOW = 200_000;
 
 export async function setup(ui: Terminal): Promise<void> {
   const path = configPath();
   const known = new Map(PRESETS.map((p) => [p.name, p]));
   for (const [name, provider] of loadConfig(path).providers) known.set(name, provider);
 
-  ui.say("Which provider? Any OpenAI-compatible API works.", "bold");
+  ui.say("Which provider? Claude (anthropic) or any OpenAI-compatible API works.", "bold");
   ui.say(`  ${[...known.keys()].join(", ")}, or type a new name`);
   const providerName = await ui.question("Provider", "nvidia");
   const provider = known.get(providerName) ?? (await newProvider(ui, providerName));
@@ -33,10 +36,12 @@ export async function setup(ui: Terminal): Promise<void> {
     await showModels(ui, provider);
   }
 
-  const id = await ui.question("Model id");
+  const claude = provider.apiFormat === "anthropic";
+  const id = await ui.question("Model id", claude ? CLAUDE : undefined);
   const shortName = id.slice(id.lastIndexOf("/") + 1).replace(/[^\p{L}\p{N}_.-]+/gu, "-");
   const name = await ui.question("Short name for it", shortName);
-  const answer = await ui.question("Context window in tokens", String(DEFAULT_CONTEXT_WINDOW));
+  const suggested = claude ? CLAUDE_WINDOW : DEFAULT_CONTEXT_WINDOW;
+  const answer = await ui.question("Context window in tokens", String(suggested));
   const contextWindow = Number(answer.replaceAll(/[,_]/g, ""));
   if (!Number.isSafeInteger(contextWindow) || contextWindow < 4_000) {
     throw new ConfigError("The context window must be a number of at least 4000.");

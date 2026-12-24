@@ -25,6 +25,7 @@ export type Problem =
   | { kind: "rate-limit" | "quota" | "overflow" | "rejected" | "access" | "not-found"; message: string }
   | { kind: "status"; status: number; message: string }
   | { kind: "unreachable"; message: string; connectTimeout: boolean }
+  | { kind: "sign-in"; message: string } // there are no credentials to send
   | { kind: "changed-request" } // the format dropped an unsupported option; send again at once
   | { kind: "unknown" };
 
@@ -90,8 +91,11 @@ class Watch {
 }
 
 export interface Exchange<Stream> {
-  /** Sends the request and resolves when the server starts to answer. */
-  send(signal: AbortSignal): Promise<Stream>;
+  /**
+   * Sends the request and resolves when the server starts to answer. Every chunk counts as a sign of
+   * life; `heard` is for signs that the SDK does not pass on.
+   */
+  send(signal: AbortSignal, heard: () => void): Promise<Stream>;
   explain(error: unknown): Problem;
   signal: AbortSignal | undefined;
 }
@@ -153,7 +157,7 @@ export class Connection {
       await this.#throttle.wait(this.#notify, signal);
       const watch = new Watch(this.#silenceLimit, signal);
       try {
-        return { stream: await exchange.send(watch.signal), watch };
+        return { stream: await exchange.send(watch.signal, () => watch.heard()), watch };
       } catch (error) {
         watch.stop();
         if (signal?.aborted) throw new Interrupted();
@@ -192,9 +196,12 @@ export class Connection {
       case "rejected":
         throw new ApiError(`The provider rejected the request: ${problem.message}`);
       case "access": {
-        const source = provider.apiKeyEnv ?? "the provider settings";
+        const claude = provider.apiFormat === "anthropic" ? "your Claude sign-in" : "the provider settings";
+        const source = provider.apiKeyEnv ?? claude;
         throw new ApiError(`Access was refused. Check ${source}. (${problem.message})`);
       }
+      case "sign-in":
+        throw new ApiError(problem.message);
       case "not-found":
         throw new ApiError(`Model '${id}' was not found at this provider. (${problem.message})`);
       case "status": {

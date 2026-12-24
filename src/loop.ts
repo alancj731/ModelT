@@ -3,6 +3,7 @@
 import {
   ApiError,
   ContextOverflow,
+  Declined,
   type EventKind,
   estimateTokens,
   IncompleteReply,
@@ -68,7 +69,8 @@ export class Agent {
 
   /** Handle one turn: a user message and every step it leads to. */
   async run(userText: string, signal?: AbortSignal): Promise<void> {
-    this.add(this.client.format.user(userText));
+    const question = this.client.format.user(userText);
+    this.add(question);
     this.#partial = "";
     try {
       await this.#steps(signal);
@@ -77,6 +79,9 @@ export class Agent {
       if (error instanceof Interrupted) {
         this.#settle("Interrupted by the user.");
         this.#ui.notice("Stopped. Tell me what to do next.");
+      } else if (error instanceof Declined) {
+        this.#takeBack(question);
+        this.#ui.error(error.message);
       } else if (error instanceof ApiError) {
         this.#settle("The model could not be reached.");
         this.#ui.error(error.message);
@@ -215,6 +220,24 @@ export class Agent {
     }
     this.#ui.toolFinished(name, result);
     return result;
+  }
+
+  /** Remove a declined turn, because everything sent after it would be declined as well. */
+  #takeBack(question: Message): void {
+    this.#partial = ""; // an unfinished, declined reply is not worth keeping
+    const { messages } = this.#session;
+    const start = messages.indexOf(question);
+    if (start === -1) {
+      this.#settle("The model declined to go on."); // the question is already part of a summary
+      return;
+    }
+    const steps = messages.length - start > 1;
+    this.#session.drop(messages.length - start);
+    this.#recount();
+    this.#ui.notice(
+      "Your last message was taken out of the session, so you can go on." +
+        (steps ? " Changes that were already made to files are still there, but the model forgot them." : ""),
+    );
   }
 
   /** Leave the conversation in a state the next request can build on. */

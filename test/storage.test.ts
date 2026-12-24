@@ -181,3 +181,17 @@ test("history keeps messages with several lines, newest first", (t) => {
   assert.deepEqual(new History(path).entries, ["two\nlines", "one"]);
   assert.equal(statSync(path).mode & 0o077, 0);
 });
+
+test("reads Claude settings, and only where they mean something", () => {
+  const config = (provider: string, model: string) =>
+    parseConfig(`[providers.p]\n${provider}\n[models.m]\nprovider = "p"\nid = "x"\n${model}`).resolve();
+  const model = config('api_format = "anthropic"', 'effort = "max"');
+  assert.deepEqual([model.provider.baseUrl, model.effort], ["https://api.anthropic.com", "max"]);
+  assert.throws(() => config('api_format = "anthropic"', 'effort = "huge"'), /effort must be one of: low/);
+  assert.throws(() => config('api_format = "gemini"', ""), /api_format must be one of: openai, anthropic/);
+  assert.throws(() => config('base_url = "u"', 'effort = "max"'), /unknown setting: effort/);
+  assert.throws(
+    () => config('api_format = "anthropic"', "send_reasoning = false"),
+    /unknown setting: send_reasoning/,
+  );
+});

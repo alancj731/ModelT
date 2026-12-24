@@ -39,7 +39,8 @@ type Event =
   | ({ type: "start" } & SessionStart)
   | { type: "message"; message: Message }
   | { type: "model"; model: string }
-  | { type: "compact"; summary: string; keep: number };
+  | { type: "compact"; summary: string; keep: number }
+  | { type: "drop"; count: number };
 
 export class Session {
   readonly path: string;
@@ -77,6 +78,16 @@ export class Session {
     this.#applyCompact(summary, keep);
   }
 
+  /** Take the latest messages out of what the model sees. */
+  drop(count: number): void {
+    this.#write({ type: "drop", count });
+    this.#applyDrop(count);
+  }
+
+  #applyDrop(count: number): void {
+    this.messages = this.messages.slice(0, Math.max(this.messages.length - count, 0));
+  }
+
   #applyCompact(summary: string, keep: number): void {
     const kept = this.format.keepAfterCompaction(this.messages.slice(this.messages.length - keep));
     this.messages = [this.format.user(SUMMARY_HEADER + summary), ...kept];
@@ -104,6 +115,7 @@ export class Session {
       if (event.type === "message") session.messages.push(event.message);
       else if (event.type === "model") session.#model = event.model;
       else if (event.type === "compact") session.#applyCompact(event.summary, event.keep);
+      else if (event.type === "drop") session.#applyDrop(event.count);
     }
     if (!text.endsWith("\n")) appendFileSync(path, "\n"); // a crash cut the last line short
     session.messages = repair(session.format, session.messages);

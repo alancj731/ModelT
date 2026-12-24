@@ -8,8 +8,16 @@ import { SEARCH_KEY } from "./search.ts";
 
 export const DEFAULT_CONTEXT_WINDOW = 128_000;
 
-export type ApiFormat = "openai";
-export const API_FORMATS: readonly ApiFormat[] = ["openai"];
+export const API_FORMATS = ["openai", "anthropic"] as const;
+export type ApiFormat = (typeof API_FORMATS)[number];
+
+/** How much work Claude puts into a reply. */
+export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+export type Effort = (typeof EFFORTS)[number];
+
+export const ANTHROPIC_URL = "https://api.anthropic.com";
+/** Where the Anthropic SDK looks for a key by itself. */
+const ANTHROPIC_VARIABLES = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"];
 
 export interface Provider {
   name: string;
@@ -25,7 +33,8 @@ export interface Model {
   provider: Provider;
   contextWindow: number;
   maxTokens?: number;
-  sendReasoning: boolean;
+  sendReasoning: boolean; // only for the OpenAI-compatible format
+  effort?: Effort; // only for the Anthropic format
   extraBody: Record<string, unknown>;
 }
 
@@ -51,6 +60,8 @@ export const PRESETS: readonly Provider[] = [
     apiKeyEnv: "GROQ_API_KEY",
   },
   { name: "openai", apiFormat: "openai", baseUrl: "https://api.openai.com/v1", apiKeyEnv: "OPENAI_API_KEY" },
+  // No variable: the SDK finds ANTHROPIC_API_KEY or a browser sign-in by itself.
+  { name: "anthropic", apiFormat: "anthropic", baseUrl: ANTHROPIC_URL },
   { name: "ollama", apiFormat: "openai", baseUrl: "http://localhost:11434/v1" },
 ];
 
@@ -123,7 +134,7 @@ export class Config {
   /** Variables that commands run by the agent must not see. */
   secretNames(): Set<string> {
     const names = [...this.providers.values(), ...PRESETS].flatMap((p) => p.apiKeyEnv ?? []);
-    return new Set([...names, SEARCH_KEY]);
+    return new Set([...names, ...ANTHROPIC_VARIABLES, SEARCH_KEY]);
   }
 }
 
@@ -162,14 +173,14 @@ export function parseConfig(text: string): Config {
   const providers = new Map<string, Provider>();
   for (const section of file.sections("providers")) {
     const name = section.key;
-    const apiFormat = section.string("api_format") ?? "openai";
-    if (!isApiFormat(apiFormat)) {
-      throw new ConfigError(`${section.label}: api_format must be one of: ${API_FORMATS.join(", ")}`);
-    }
+    const apiFormat = section.choice("api_format", API_FORMATS) ?? "openai";
     providers.set(name, {
       name,
       apiFormat,
-      baseUrl: section.required("base_url"),
+      baseUrl:
+        apiFormat === "anthropic"
+          ? (section.string("base_url") ?? ANTHROPIC_URL)
+          : section.required("base_url"),
       apiKeyEnv: section.string("api_key_env"),
       requestsPerMinute: section.count("requests_per_minute"),
     });
@@ -189,7 +200,9 @@ export function parseConfig(text: string): Config {
       provider,
       contextWindow: section.count("context_window") ?? DEFAULT_CONTEXT_WINDOW,
       maxTokens: section.count("max_tokens"),
-      sendReasoning: section.boolean("send_reasoning") ?? true,
+      // Read only where it means something, so that it is reported as unknown everywhere else.
+      sendReasoning: provider.apiFormat === "openai" ? (section.boolean("send_reasoning") ?? true) : true,
+      effort: provider.apiFormat === "anthropic" ? section.choice("effort", EFFORTS) : undefined,
       extraBody: section.table("extra_body") ?? {},
     });
     section.finish();
@@ -198,10 +211,6 @@ export function parseConfig(text: string): Config {
   const first = models.keys().next().value;
   if (first === undefined) throw new ConfigError("there are no models. Run `modelt setup` to add one");
   return new Config(defaultModel || first, providers, models);
-}
-
-function isApiFormat(value: string): value is ApiFormat {
-  return (API_FORMATS as readonly string[]).includes(value);
 }
 
 function readToml(text: string): Table {
@@ -235,6 +244,11 @@ class Section {
     const value = this.string(key);
     if (!value) throw new ConfigError(`${this.label} is missing ${key}`);
     return value;
+  }
+
+  choice<Choice extends string>(key: string, choices: readonly Choice[]): Choice | undefined {
+    const ok = (v: unknown) => (choices as readonly unknown[]).includes(v);
+    return this.#take(key, `one of: ${choices.join(", ")}`, ok) as Choice | undefined;
   }
 
   count(key: string): number | undefined {

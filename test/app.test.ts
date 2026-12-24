@@ -2,11 +2,12 @@
 
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { findSession } from "../src/session.ts";
-import { call, FakeOpenAI, text, tools } from "./fake-openai.ts";
+import { FakeAnthropic, reply, say, thinking, use } from "./fake-anthropic.ts";
+import { call, error, FakeOpenAI, text, tools } from "./fake-openai.ts";
 import { temporaryFolder } from "./helpers.ts";
 
 const CLI = join(import.meta.dirname, "../src/cli.ts");
@@ -150,4 +151,100 @@ test("mistakes on the command line are explained", async (t) => {
   }
   delete env.FAKE_KEY;
   assert.match((await modelt([])).out, /No API key for 'fake'.*export FAKE_KEY/s);
+});
+
+/** Adds a Claude model to the config of `start`. */
+async function withClaude(t: TestContext) {
+  const app = await start(t);
+  const claude = await FakeAnthropic.start();
+  t.after(() => claude.close());
+  appendFileSync(
+    app.env.MODELT_CONFIG ?? "",
+    `[providers.claude]
+api_format = "anthropic"
+base_url = "${claude.url}"
+[models.claude]
+provider = "claude"
+id = "claude-fake"
+effort = "low"
+[models.other-claude]
+provider = "claude"
+id = "claude-other"
+`,
+  );
+  return { ...app, claude };
+}
+
+test("switching to another API format can take a summary along", async (t) => {
+  const { server, claude, modelt, sessions } = await withClaude(t);
+  server.replies = [text("a"), text("THE SUMMARY")];
+  claude.replies = [reply([thinking(), say("b")]), reply([thinking(), say("c")]), reply([say("d")])];
+  const { out } = await modelt([], "hi", "/model claude", "y", "go on", "/model other-claude", "and on");
+  assert.match(out, /needs a new session.*modelt --resume \d+/s);
+  assert.equal(readdirSync(sessions).length, 2);
+  const [first] = claude.requests;
+  assert.match(first.messages[0].content[0].text, /^Summary of the conversation.*THE SUMMARY$/s);
+  assert.equal(first.messages[0].content[1].text, "go on");
+  assert.equal(first.output_config.effort, "low");
+  assert.equal(claude.requests[1].model, "claude-other"); // the same format, so the same session
+
+  const resumed = await modelt(["--resume"], "more");
+  assert.match(resumed.out, /claude-other via claude/);
+  assert.match(resumed.out, /Resumed a session with 5 messages/);
+  const wrong = await modelt(["--resume", "--model", "one"]);
+  assert.equal(wrong.code, 1);
+  assert.match(wrong.out, /uses the anthropic API format, but one uses openai/);
+
+  // The old session is still there.
+  const id = out.match(/modelt --resume (\S+)/)?.[1] ?? "";
+  server.replies = [text("back")];
+  assert.match((await modelt(["--resume", id], "hello")).out, /model-one via fake.*back/s);
+});
+
+test("switching without a summary, or when it fails, starts empty", async (t) => {
+  const { server, claude, modelt } = await withClaude(t);
+  server.replies = [text("a"), text("a"), error(400, "no")];
+  claude.replies = [reply([say("b")]), reply([say("b")])];
+  await modelt([], "hi", "/model claude", "n", "go on");
+  const { out } = await modelt([], "hi", "/model claude", "y", "go on");
+  assert.match(out, /Could not summarize, so the new session starts empty/);
+  for (const request of claude.requests) {
+    assert.deepEqual(request.messages, [{ role: "user", content: [{ type: "text", text: "go on" }] }]);
+  }
+});
+
+test("commands cannot see the Claude key", async (t) => {
+  const { claude, modelt, env } = await withClaude(t);
+  Object.assign(env, { ANTHROPIC_API_KEY: "sekrit", ANTHROPIC_AUTH_TOKEN: "sekrit" });
+  claude.replies = [reply([say("ok")])];
+  await modelt(["--model", "claude"], "!echo key=$ANTHROPIC_API_KEY$ANTHROPIC_AUTH_TOKEN.", "hi");
+  assert.match(claude.requests[0].messages[0].content[0].text, /key=\.\n?/);
+});
+
+test("check and setup work with Claude", async (t) => {
+  const { claude, modelt, env, project } = await withClaude(t);
+  claude.replies = [
+    reply([say("ready")]),
+    reply([thinking(), use("get_code", { name: "alpha" })]),
+    (request) => reply([say(`It is ${request.messages.at(-1).content[0].content}.`)]),
+  ];
+  const checked = await modelt(["check", "claude"]);
+  assert.equal(checked.code, 0, checked.out);
+  assert.match(checked.out, /This model works with ModelT/);
+
+  env.MODELT_CONFIG = join(project, "new.toml");
+  env.ANTHROPIC_API_KEY = "k";
+  // The provider is left at api.anthropic.com, so make sure that nothing can reach it.
+  env.NODE_OPTIONS = `--import=${join(project, "offline.mjs")}`;
+  writeFileSync(
+    join(project, "offline.mjs"),
+    'globalThis.fetch = async () => { throw new TypeError("fetch failed"); };',
+  );
+  const { out, code } = await modelt(["setup"], "anthropic", "", "", "");
+  assert.equal(code, 0, out);
+  const written = readFileSync(env.MODELT_CONFIG, "utf8");
+  assert.match(written, /^default_model = "claude-opus-5-6"$/m);
+  assert.match(written, /api_format = "anthropic"\nbase_url = "https:\/\/api\.anthropic\.com"/);
+  assert.match(written, /id = "claude-opus-5-6"\ncontext_window = 200000/);
+  assert.doesNotMatch(written, /api_key_env = "ANTHROPIC/);
 });

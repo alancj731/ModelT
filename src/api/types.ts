@@ -67,6 +67,9 @@ export class ApiError extends Error {}
 /** The reply stopped before the server said it was finished. */
 export class IncompleteReply extends ApiError {}
 
+/** The provider's safety system declined the request, and usually would again if it were repeated. */
+export class Declined extends ApiError {}
+
 /** The conversation is too long for the model. */
 export class ContextOverflow extends ApiError {}
 
