@@ -227,9 +227,9 @@ export class Toolbox {
       case "web_search":
         return webSearch(text("query"), { signal });
       case "gmail_search":
-        return gmailSearch(text("query"), { signal, limit: Math.min(Math.max(number("limit", 10), 1), 25) });
+        return this.#searchMail(text("query"), number("limit", 10), signal);
       case "gmail_read":
-        return gmailRead(text("id"), { signal });
+        return this.#readMail(text("id"), signal);
       case "save_memory":
         return `Saved ${describeMemory(this.#memory.save(text("text"), flag("everywhere")))}`;
       case "search_memory":
@@ -359,6 +359,18 @@ export class Toolbox {
     if (code === 1 && !output) return "No matches.";
     if (code !== 0 && code !== 1) throw new ToolError(output || `the search failed (${status})`);
     return output;
+  }
+
+  // Mail
+
+  async #searchMail(query: string, limit: number, signal?: AbortSignal): Promise<string> {
+    await this.permissions.searchMail(query);
+    return gmailSearch(query, { signal, limit: Math.min(Math.max(limit, 1), 25) });
+  }
+
+  async #readMail(id: string, signal?: AbortSignal): Promise<string> {
+    await this.permissions.readMail(id);
+    return gmailRead(id, { signal });
   }
 
   // Shell

@@ -119,6 +119,22 @@ export class Permissions {
     });
   }
 
+  async searchMail(query: string): Promise<void> {
+    await this.#check("search mail", {
+      title: "Search your Gmail (shows the sender, date, subject and first words of each match)",
+      detail: query || "(no search text: the newest messages)",
+      always: "all Gmail searches, but not reading whole messages",
+    });
+  }
+
+  async readMail(id: string): Promise<void> {
+    await this.#check("read mail", {
+      title: "Read a whole Gmail message",
+      detail: `message id ${id}`,
+      always: "reading any message in your Gmail",
+    });
+  }
+
   async #check(key: string, request: ApprovalRequest): Promise<void> {
     if (this.#allowed.has(key)) return;
     const answer = await this.ask(request);
