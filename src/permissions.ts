@@ -4,6 +4,7 @@ import { lstatSync, readlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { MailDetails } from "./gmail.ts";
+import { SIGN_IN_FILE } from "./google.ts";
 import { oneLine } from "./text.ts";
 
 export const SECRET_NAMES = [
@@ -22,6 +23,8 @@ export const SECRET_NAMES = [
   ".npmrc",
   ".pypirc",
   ".git-credentials",
+  "client_secret*.json", // what Google calls the file of an OAuth client
+  `${SIGN_IN_FILE}*`,
 ];
 const NOT_SECRET = [".env.example", ".env.sample", ".env.template"];
 export const SECRET_FOLDERS = [".aws", ".gnupg", ".kube", ".ssh"];

@@ -120,20 +120,57 @@ Good to know:
 
 ### 6. Turn on Gmail (optional)
 
-ModelT can search and read your mail, but not send, change or delete it. Set `GMAIL_ACCESS_TOKEN` to an OAuth
-access token with the `https://www.googleapis.com/auth/gmail.readonly` scope, for example from the
-[OAuth Playground](https://developers.google.com/oauthplayground), and start a new session. The model then has two
-more tools, `gmail_search` and `gmail_read`.
+ModelT can search and read your mail, but not send, change or delete it. You sign in with your own Google
+OAuth client, so nobody else is involved. For one person, that takes these steps once:
+
+1. Open Google's [Personal mode page](https://console.cloud.google.com/auth/overview/personal) with the Google
+   account whose mail you want to use. Only that account can sign in later. Create a client there, and choose
+   **Desktop app** as its type.
+2. Turn on the [Gmail API](https://console.cloud.google.com/apis/library/gmail.googleapis.com) in the same
+   Google Cloud project.
+3. Download the JSON file of the client. Its name starts with `client_secret`. **Keep it out of git**: it holds
+   the secret of your client. This repository ignores `client_secret*.json`, but your other projects may not, so
+   do not save it in one of them.
+4. Sign in. This opens your browser, and also prints the address in case it does not open:
+
+   ```bash
+   modelt gmail login ~/Downloads/client_secret_....json
+   ```
+
+   Google asks whether ModelT may read your Gmail. You have 5 minutes to answer, and Ctrl-C stops.
+5. Start a new session. The model then has two more tools, `gmail_search` and `gmail_read`.
+
+ModelT keeps its own copy of the client, so you can delete the downloaded file. If you ever have to sign in
+again, `modelt gmail login` is enough.
+
+| Command | What it does |
+|---|---|
+| `modelt gmail login [client.json]` | sign in; the file is needed the first time, and again after a logout |
+| `modelt gmail status` | say whether Gmail is set up, and by which method |
+| `modelt gmail logout` | withdraw the access at Google, and delete the saved sign-in and client |
+
+About the sign-in:
+
+- It is saved in `~/.local/share/modelt/gmail-login.json`, which only you can read. The file is not encrypted.
+  It holds your client and a refresh token, with which ModelT gets a new access token about every hour.
+- If Google cannot be reached during `modelt gmail logout`, the file is deleted anyway. You can then remove the
+  access at [myaccount.google.com/permissions](https://myaccount.google.com/permissions).
+- If you use an **External** app instead of Personal mode and leave it in "Testing", Google signs you out after
+  7 days. Google also ends a sign-in after six months without use, or when you change your password.
+- The browser has to run on the same computer as ModelT, because Google sends it back to `127.0.0.1`.
+- `GMAIL_ACCESS_TOKEN` still works, and is used instead of the sign-in if it is set. It takes an access token with
+  the `https://www.googleapis.com/auth/gmail.readonly` scope, which expires after about an hour.
 
 Good to know:
 
 - ModelT asks before each search and shows the search text. Before reading a message it asks again, and shows
-  the sender, subject, date and message id. If you say no, nothing is sent to Gmail.
+  the sender, subject, date and message id. If you say no, nothing is sent to Google,
+  not even to renew the access.
 - The sender, subject and date come from searches since you started ModelT. If none of them listed the message,
   ModelT shows only the id and says that the sender and subject are not known.
 - Whoever sent an email chose what those three say, so they can be false. Very long ones are shortened.
 - What it finds and reads goes to the model provider, and is saved in the session file.
-- Tokens expire after about an hour.
+- It has to be a new session. One that started before you set up Gmail stays without it, also after `--resume`.
 - Attachments are only listed by name. ModelT does not open them.
 
 ## Using it
@@ -181,6 +218,7 @@ the model gets to read it.
 | `modelt --model <name>` | use another model this time |
 | `modelt setup` | choose a model and make it the default |
 | `modelt check [name ...]` | test one or more models |
+| `modelt gmail login`, `status` or `logout` | sign in to Gmail, see whether it is set up, or sign out ([step 6](#6-turn-on-gmail-optional)) |
 
 ### Inside a session
 
@@ -278,6 +316,7 @@ Claude accepts more.
 | `~/.local/share/modelt/sessions/` | one file per session |
 | `~/.local/share/modelt/memory.db` | what it remembers |
 | `~/.local/share/modelt/history` | what you typed, for the up arrow |
+| `~/.local/share/modelt/gmail-login.json` | your Google client and sign-in, if you use `modelt gmail login` |
 
 `MODELT_CONFIG` sets another config file. `XDG_CONFIG_HOME` and `XDG_DATA_HOME` are respected.
 
@@ -297,16 +336,18 @@ anything you can. Read it before you say yes.
 | Read a Gmail message | yes, and shows its id, and the sender, subject and date if a search listed it | reading any message in your Gmail |
 | Search the web, save or search memories | no | |
 
-- Files that may hold secrets are ones such as `.env`, `*.pem`, `id_rsa` and everything in `.ssh` or `.aws`.
-  Searches skip them.
+- Files that may hold secrets are ones such as `.env`, `*.pem`, `id_rsa`, `client_secret*.json`, the saved Google
+  sign-in, and everything in `.ssh` or `.aws`. Searches skip them.
 - Links are followed before deciding, so a link in the project cannot lead outside unnoticed.
 - Hidden characters in a command are shown as codes, so a command cannot look different from what will run. The
   same goes for the sender and subject of an email, which are also kept on one line each.
 - API keys are read from environment variables and never saved. The variables ModelT uses for keys are hidden
   from the commands the model runs, but your other variables are not.
+- The Google sign-in is saved, in a file of its own. The model can only read that file, or run a command that
+  does, if you approve it.
 - Your messages, code and command output go to the provider you choose. Check its terms before you use
   private code.
-- Sessions, memories and history are not encrypted, but only you can read them.
+- Sessions, memories, history and the Google sign-in are not encrypted, but only you can read them.
 
 ## How it works
 
@@ -358,8 +399,8 @@ The model remembers nothing between requests, so each one holds everything it ne
    | `bash` | run a command, for 2 minutes unless the model asks for more (at most 10) |
    | `save_memory`, `search_memory` | remember facts between sessions |
    | `web_search` | search with Tavily, if there is a key |
-   | `gmail_search` | search Gmail, if there is a token |
-   | `gmail_read` | read one Gmail message and list its attachments, if there is a token |
+   | `gmail_search` | search Gmail, if it is set up |
+   | `gmail_read` | read one Gmail message and list its attachments, if Gmail is set up |
 
 3. **The messages** so far: yours, its own, and the tool results.
 
@@ -422,6 +463,7 @@ pnpm fix        # corrects the style
 | `session.ts`, `compaction.ts` | saving and resuming, summarizing |
 | `memory.ts`, `search.ts` | memories, web search |
 | `gmail.ts`, `html.ts` | reading Gmail, and turning HTML mail into text |
+| `google.ts`, `login.ts` | the saved Google sign-in and its tokens, and the `gmail` commands |
 | `config.ts`, `prompt.ts` | settings, and the system prompt |
 | `terminal.ts`, `input.ts`, `history.ts` | what you see, what you type, what you typed before |
 | `check.ts`, `setup.ts` | the `check` and `setup` commands |
@@ -440,7 +482,13 @@ pnpm fix        # corrects the style
 | You see | Do this |
 |---|---|
 | `Tavily returned an error (401)` | the Tavily key is wrong; copy it again |
-| `Gmail returned an error (401)` | the Gmail token has probably expired; get a new one (step 6), then start `modelt` again |
+| `Gmail returned an error (401)` | run `modelt gmail login` again; if you use `GMAIL_ACCESS_TOKEN`, it has probably expired |
+| `Gmail returned an error (403)` | turn on the Gmail API in the project of your client (step 6) |
+| `The Google sign-in has expired or was withdrawn` | run `modelt gmail login` again; if this happens every 7 days, your app is still in "Testing" (step 6) |
+| `is not the file of a "Desktop app" client` | create a client of type Desktop app, and download its file (step 6) |
+| `did not grant permission to read Gmail` | sign in again, and tick the box for Gmail |
+| Google says that access is blocked, or `client_user_mismatch` | Personal mode: use the account that created the client. External app: add your account as a test user |
+| The model says it cannot read mail | `modelt gmail status` says whether Gmail is set up; then start a new session, not `--resume` |
 | The model says it cannot search the web | set `TAVILY_API_KEY` (step 5), then start a new session, not `--resume` |
 | `modelt: command not found` | install the command again (step 2); after changing Node versions this is normal with npm |
 | `The configured global bin directory ... is not in PATH` | run `pnpm setup`, then `source ~/.bashrc` |
