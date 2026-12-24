@@ -12,6 +12,7 @@ import {
 } from "node:fs";
 import { dirname, relative } from "node:path";
 import { createTwoFilesPatch, FILE_HEADERS_ONLY } from "diff";
+import { gmailRead, gmailSearch } from "./gmail.ts";
 import { describeMemory, type MemoryStore } from "./memory.ts";
 import { isInside, type Permissions, realLocation, SECRET_FOLDERS, SECRET_NAMES } from "./permissions.ts";
 import { execute, type Finished, isInstalled } from "./process.ts";
@@ -66,6 +67,18 @@ export function defineTool(
 const WEB_SEARCH = defineTool("web_search", "Search the web.", {
   query: ["string", "What to search for"],
 });
+
+const GMAIL = [
+  defineTool(
+    "gmail_search",
+    "Search the user's Gmail, read-only. Uses Gmail query syntax such as `from:alice is:unread newer_than:7d`.",
+    { query: ["string", "Gmail search query"] },
+    { limit: ["integer", "How many messages to list (default 10, at most 25)"] },
+  ),
+  defineTool("gmail_read", "Read one Gmail message by the id that gmail_search gave.", {
+    id: ["string", "Message id"],
+  }),
+];
 
 const ALWAYS_OFFERED = [
   defineTool(
@@ -122,11 +135,11 @@ const ALWAYS_OFFERED = [
   ),
 ];
 
-const ALL = new Map([...ALWAYS_OFFERED, WEB_SEARCH].map((d) => [d.name, d]));
+const ALL = new Map([...ALWAYS_OFFERED, WEB_SEARCH, ...GMAIL].map((d) => [d.name, d]));
 
 /** The tools for a new session. */
-export function offeredTools(canSearchWeb: boolean): ToolDefinition[] {
-  return canSearchWeb ? [...ALWAYS_OFFERED, WEB_SEARCH] : ALWAYS_OFFERED;
+export function offeredTools(canSearchWeb: boolean, canUseGmail = false): ToolDefinition[] {
+  return [...ALWAYS_OFFERED, ...(canSearchWeb ? [WEB_SEARCH] : []), ...(canUseGmail ? GMAIL : [])];
 }
 
 type Args = Record<string, string | number | boolean>;
@@ -213,6 +226,10 @@ export class Toolbox {
         return this.#bash(text("command"), number("timeout", 120), signal);
       case "web_search":
         return webSearch(text("query"), { signal });
+      case "gmail_search":
+        return gmailSearch(text("query"), { signal, limit: Math.min(Math.max(number("limit", 10), 1), 25) });
+      case "gmail_read":
+        return gmailRead(text("id"), { signal });
       case "save_memory":
         return `Saved ${describeMemory(this.#memory.save(text("text"), flag("everywhere")))}`;
       case "search_memory":

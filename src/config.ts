@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { parse, TomlError } from "smol-toml";
+import { GMAIL_KEY } from "./gmail.ts";
 import { SEARCH_KEY } from "./search.ts";
 
 export const DEFAULT_CONTEXT_WINDOW = 128_000;
@@ -139,7 +140,7 @@ export class Config {
   /** Variables that commands run by the agent must not see. */
   secretNames(): Set<string> {
     const names = [...this.providers.values(), ...PRESETS].flatMap((p) => p.apiKeyEnv ?? []);
-    return new Set([...names, ...ANTHROPIC_VARIABLES, SEARCH_KEY]);
+    return new Set([...names, ...ANTHROPIC_VARIABLES, SEARCH_KEY, GMAIL_KEY]);
   }
 }
 

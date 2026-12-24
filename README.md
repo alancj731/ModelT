@@ -88,6 +88,13 @@ also overloaded at times and may not answer at all. Give it several names to see
 modelt check nvidia:z-ai/glm-5.3-flash nvidia:qwen/qwen4-35b-a3b
 ```
 
+### Gmail (optional)
+
+Set `GMAIL_ACCESS_TOKEN` to an OAuth access token with the `https://www.googleapis.com/auth/gmail.readonly`
+scope (for example from the [OAuth Playground](https://developers.google.com/oauthplayground)). ModelT then offers
+two read-only tools, `gmail_search` and `gmail_read`. Tokens expire after about an hour, and it has to be a new
+session. ModelT does not ask before reading mail, and what it reads goes to the model provider.
+
 ### 5. Turn on web search (optional)
 
 ModelT searches the web with [Tavily](https://tavily.com). The free plan has 1,000 credits a month and needs

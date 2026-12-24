@@ -6,6 +6,7 @@ import { connect } from "./api/index.ts";
 import { ApiError, type ModelClient } from "./api/types.ts";
 import { summarize } from "./compaction.ts";
 import { type Config, ConfigError, dataFolder, type Model } from "./config.ts";
+import { gmailKey } from "./gmail.ts";
 import { History } from "./history.ts";
 import { EndOfInput } from "./input.ts";
 import { Agent, NOTE } from "./loop.ts";
@@ -77,7 +78,7 @@ export class App {
       model: model.name,
       date: today(),
       system: buildSystemPrompt(this.#cwd, this.#memory.recent().map(describeMemory)),
-      tools: offeredTools(searchKey() !== ""),
+      tools: offeredTools(searchKey() !== "", gmailKey() !== ""),
     });
   }
 
