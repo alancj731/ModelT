@@ -118,6 +118,24 @@ Good to know:
 - The key is hidden from commands, so `!echo $TAVILY_API_KEY` inside ModelT does not show it. That is on
   purpose.
 
+### 6. Turn on Gmail (optional)
+
+ModelT can search and read your mail, but not send, change or delete it. Set `GMAIL_ACCESS_TOKEN` to an OAuth
+access token with the `https://www.googleapis.com/auth/gmail.readonly` scope, for example from the
+[OAuth Playground](https://developers.google.com/oauthplayground), and start a new session. The model then has two
+more tools, `gmail_search` and `gmail_read`.
+
+Good to know:
+
+- ModelT asks before each search and shows the search text. Before reading a message it asks again, and shows
+  the sender, subject, date and message id. If you say no, nothing is sent to Gmail.
+- The sender, subject and date come from searches since you started ModelT. If none of them listed the message,
+  ModelT shows only the id and says that the sender and subject are not known.
+- Whoever sent an email chose what those three say, so they can be false. Very long ones are shortened.
+- What it finds and reads goes to the model provider, and is saved in the session file.
+- Tokens expire after about an hour.
+- Attachments are only listed by name. ModelT does not open them.
+
 ## Using it
 
 Start it in the folder of the project you want to work on:
@@ -275,12 +293,15 @@ anything you can. Read it before you say yes.
 | Change a file in the project | yes, and shows the difference | all file changes in the project |
 | Change a file outside the project, one that may hold secrets, or anything in `.git` | yes, and shows the difference | that file |
 | Run a shell command | yes | that exact command |
+| Search Gmail | yes, and shows the search text | all Gmail searches, but not reading whole messages |
+| Read a Gmail message | yes, and shows its id, and the sender, subject and date if a search listed it | reading any message in your Gmail |
 | Search the web, save or search memories | no | |
 
 - Files that may hold secrets are ones such as `.env`, `*.pem`, `id_rsa` and everything in `.ssh` or `.aws`.
   Searches skip them.
 - Links are followed before deciding, so a link in the project cannot lead outside unnoticed.
-- Hidden characters in a command are shown as codes, so a command cannot look different from what will run.
+- Hidden characters in a command are shown as codes, so a command cannot look different from what will run. The
+  same goes for the sender and subject of an email, which are also kept on one line each.
 - API keys are read from environment variables and never saved. The variables ModelT uses for keys are hidden
   from the commands the model runs, but your other variables are not.
 - Your messages, code and command output go to the provider you choose. Check its terms before you use
@@ -337,6 +358,8 @@ The model remembers nothing between requests, so each one holds everything it ne
    | `bash` | run a command, for 2 minutes unless the model asks for more (at most 10) |
    | `save_memory`, `search_memory` | remember facts between sessions |
    | `web_search` | search with Tavily, if there is a key |
+   | `gmail_search` | search Gmail, if there is a token |
+   | `gmail_read` | read one Gmail message and list its attachments, if there is a token |
 
 3. **The messages** so far: yours, its own, and the tool results.
 
@@ -398,6 +421,7 @@ pnpm fix        # corrects the style
 | `permissions.ts` | what needs approval |
 | `session.ts`, `compaction.ts` | saving and resuming, summarizing |
 | `memory.ts`, `search.ts` | memories, web search |
+| `gmail.ts`, `html.ts` | reading Gmail, and turning HTML mail into text |
 | `config.ts`, `prompt.ts` | settings, and the system prompt |
 | `terminal.ts`, `input.ts`, `history.ts` | what you see, what you type, what you typed before |
 | `check.ts`, `setup.ts` | the `check` and `setup` commands |
@@ -416,6 +440,7 @@ pnpm fix        # corrects the style
 | You see | Do this |
 |---|---|
 | `Tavily returned an error (401)` | the Tavily key is wrong; copy it again |
+| `Gmail returned an error (401)` | the Gmail token has probably expired; get a new one (step 6), then start `modelt` again |
 | The model says it cannot search the web | set `TAVILY_API_KEY` (step 5), then start a new session, not `--resume` |
 | `modelt: command not found` | install the command again (step 2); after changing Node versions this is normal with npm |
 | `The configured global bin directory ... is not in PATH` | run `pnpm setup`, then `source ~/.bashrc` |
