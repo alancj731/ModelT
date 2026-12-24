@@ -1,4 +1,7 @@
-/** Read-only Gmail access through Google's Gmail MCP server. The tools are only offered when it is set up. */
+/**
+ * Gmail through Google's Gmail MCP server: calling it, explaining its errors, and the tools that read. The tools
+ * that write are in send.ts. All of them are only offered when Gmail is set up.
+ */
 
 import type { MailDetails, Permissions } from "../../permissions.ts";
 import { Interrupted, localTime, messageOf } from "../../text.ts";
@@ -9,14 +12,18 @@ import { asObject, type GoogleSignIn, isToken, type Json, SignInError } from "./
 
 /** An OAuth access token with the gmail.readonly scope. If it is set, it is used instead of the sign-in. */
 export const GMAIL_KEY = "GMAIL_ACCESS_TOKEN";
-/**
- * Google has two addresses. This one is for programs that cannot show Google's own approval forms, which ModelT
- * cannot. It also has no tools that send mail. It is on purpose not a setting: it receives the access token.
- */
-const SERVER = "https://gmailmcp.googleapis.com/mcp/v1self";
-/** Everything that ModelT ever calls. The server has more tools, some of which change mail. */
 const READ_TOOLS: readonly string[] = ["search_threads", "get_thread", "get_message"];
-const TIMEOUT = 30_000;
+/**
+ * Google's two addresses, and everything that ModelT ever calls there. Both have more tools, which can delete mail,
+ * for example. The first address is for programs that do not show Google's own approval forms, and cannot send. The
+ * second one expects such forms, which ModelT only shows for sending. This is on purpose not a setting: whoever
+ * chooses the address receives the access token.
+ */
+const SERVERS: readonly { url: string; tools: readonly string[] }[] = [
+  { url: "https://gmailmcp.googleapis.com/mcp/v1self", tools: [...READ_TOOLS, "create_draft"] },
+  { url: "https://gmailmcp.googleapis.com/mcp/v1", tools: ["send_message"] },
+];
+export const TIMEOUT = 30_000;
 const MAX_BODY = 20_000;
 const MAX_PARALLEL = 5; // Gmail refuses bursts of requests
 const MAX_EMPTY_PAGES = 3;
@@ -46,10 +53,18 @@ export function gmailKey(): string {
   return (process.env[GMAIL_KEY] ?? "").trim();
 }
 
-/** Contacts Google, so only call this after the user has approved. */
+/** The only address at which ModelT uses this tool. */
+export function serverFor(tool: string): string {
+  const server = SERVERS.find(({ tools }) => tools.includes(tool));
+  if (!server) throw new GmailError(`ModelT never uses the Gmail tool ${tool}`);
+  return server.url;
+}
+
+/** Calls a tool that only reads. Contacts Google, so only call this after the user has approved. */
 export async function callGmail(tool: string, args: Json, settings: GmailSettings): Promise<Json> {
-  if (!READ_TOOLS.includes(tool)) throw new GmailError(`ModelT never uses the Gmail tool ${tool}`);
-  const { url = SERVER, timeout = TIMEOUT, signIn, signal } = settings;
+  // What this function does about errors would be wrong for sending.
+  if (!READ_TOOLS.includes(tool)) throw new GmailError(`ModelT never uses the Gmail tool ${tool} to read`);
+  const { url = serverFor(tool), timeout = TIMEOUT, signIn, signal } = settings;
   const key = gmailKey();
   if (key && !isToken(key))
     throw new SignInError(`${GMAIL_KEY} is not a token: it has spaces or other characters`);
@@ -82,7 +97,7 @@ export async function callGmail(tool: string, args: Json, settings: GmailSetting
   }
 }
 
-function isUnauthorized({ status, codes }: ToolRefused): boolean {
+export function isUnauthorized({ status, codes }: ToolRefused): boolean {
   return status === 401 || codes.includes("UNAUTHENTICATED");
 }
 
@@ -102,14 +117,24 @@ const QUOTA = [
 const NEEDS_USER = ["input_required", "-32021", "MissingRequiredClientCapability"];
 
 /** Says what to do, always in our own words: Google's can quote mail or secrets. */
-function explain(refusal: ToolRefused, status: number | undefined, byVariable: boolean): string {
+export function explain(
+  refusal: ToolRefused,
+  status: number | undefined,
+  byVariable: boolean,
+  writing = false,
+): string {
   const { codes, explanation } = refusal;
   const known = (names: string[]) => codes.some((code) => names.includes(code));
   const facts = [status, codes[0]].filter(Boolean).join(", ");
   const error = `Gmail returned an error${facts && ` (${facts})`}`;
+  if (writing && (known(["UserDeniedAction"]) || /user declined/i.test(explanation)))
+    return `${error}: the approval was declined. Do not try another way`;
+  if (writing && (known(["AdminPolicyBlock"]) || /administrator has blocked/i.test(explanation)))
+    return `${error}: the administrator of this Google account does not allow it. Do not try another way`;
   if (known(NEEDS_USER) || /requires user confirmation/i.test(explanation)) {
     return (
-      "Google wants the user to approve this in a form that ModelT cannot show, so nothing was read. " +
+      "Google wants the user to approve this in a form that ModelT cannot show, so nothing was " +
+      `${writing ? "written or sent" : "read"}. ` +
       "In a Google Workspace account, the administrator decides when that is needed."
     );
   }
@@ -117,6 +142,12 @@ function explain(refusal: ToolRefused, status: number | undefined, byVariable: b
     return `${error}: ${notTurnedOn(refusal)}`;
   }
   if (known(NO_SCOPE) || /insufficient authentication scopes/i.test(explanation)) {
+    if (writing) {
+      return (
+        `${error}: the permission to write drafts and send email is missing. ` +
+        "The user can run `modelt gmail login --send` again, and tick all boxes"
+      );
+    }
     const fix = byVariable
       ? `${GMAIL_KEY} needs a token with the gmail.readonly scope`
       : "the user can run `modelt gmail login` again, and tick the box for Gmail";
@@ -142,7 +173,7 @@ function explain(refusal: ToolRefused, status: number | undefined, byVariable: b
   if (status === 403) {
     return (
       `${error}. Step 6 of the README lists what has to be set up: the Gmail API and the Gmail MCP API, ` +
-      "a client that is marked for AI agents, and the permission to read Gmail"
+      "a client that is marked for AI agents, and the permission to use Gmail"
     );
   }
   return error;

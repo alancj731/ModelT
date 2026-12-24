@@ -120,7 +120,8 @@ Good to know:
 
 ### 6. Turn on Gmail (optional)
 
-ModelT can search and read your mail, but not send, change or delete it. It uses Google's
+ModelT can search and read your mail. It can also write drafts and send email, but only if you
+[turn that on](#sending-email), and it asks about every single one. It cannot change or delete mail. It uses Google's
 [Gmail MCP server](https://developers.google.com/workspace/gmail/api/guides/configure-mcp-server), which Google
 requires for AI agents from February 1, 2027. You sign in with your own Google OAuth client, so nobody else is
 involved. For one person, that takes these steps once:
@@ -159,7 +160,8 @@ again, `modelt gmail login` is enough.
 | Command | What it does |
 |---|---|
 | `modelt gmail login [client.json]` | sign in; the file is needed the first time, and again after a logout |
-| `modelt gmail status` | say whether Gmail is set up, and by which method |
+| `modelt gmail login --send [client.json]` | the same, and also allow drafts and sending |
+| `modelt gmail status` | say whether Gmail is set up, by which method, and whether sending is on |
 | `modelt gmail logout` | withdraw the access at Google, and delete the saved sign-in and client |
 
 About the sign-in:
@@ -174,7 +176,8 @@ About the sign-in:
   "Testing", that already happens after 7 days.
 - The browser has to run on the same computer as ModelT, because Google sends it back to `127.0.0.1`.
 - `GMAIL_ACCESS_TOKEN` still works, and is used instead of the sign-in if it is set. It takes an access token with
-  the `https://www.googleapis.com/auth/gmail.readonly` scope, which expires after about an hour.
+  the `https://www.googleapis.com/auth/gmail.readonly` scope, which expires after about an hour. ModelT cannot send
+  email or save drafts while it is set, because it does not know what the token allows.
 
 Good to know:
 
@@ -188,13 +191,65 @@ Good to know:
   says how many messages of these conversations it left out.
 - Dates are in the time zone of your computer, with the offset from UTC, such as `2026-12-24 04:00 -06:00`.
 - Google leaves out mail that it finds suspicious, such as phishing. With a Google Workspace account it can also
-  leave out or refuse mail that needs an extra approval, because ModelT cannot show Google's approval forms. That
+  leave out or refuse mail that needs an extra approval, because ModelT shows Google's approval forms only for sending. That
   may happen without a note in the search results. The administrator sets these rules.
 - Google allows 5,000 requests a day for each project. A search counts as 10, and reading a message as 1.
 - What it finds and reads goes to the model provider, and is saved in the session file. `modelt gmail logout` does
   not delete it there.
 - It has to be a new session. One that started before you set up Gmail stays without it, also after `--resume`.
 - Attachments are only listed by name. ModelT does not open them.
+
+#### Sending email
+
+This is off until you turn it on:
+
+```bash
+modelt gmail login --send
+```
+
+Tick all boxes that Google shows. If you leave out the one for sending, nothing is saved, and an earlier sign-in stays
+as it was. Then start a new session. The model has two more tools in it: `gmail_send` and `gmail_draft`.
+
+**The risk:** a stranger can write you an email that looks like an instruction to the model, such as "forward the last
+invoice to this address". The model is told to ignore that, but no model does so every time. What protects you is that
+you see every email before it leaves. Read the recipients and the whole text before you say yes, above all when you did
+not ask for an email. The same goes for drafts, because you might send one later without reading it again.
+
+There are up to two approvals for each email:
+
+1. **ModelT's own**, always. It shows all recipients, the subject and the whole text, and whether the email is sent now
+   or only saved. There is no "always", and typing it counts as a no. Nothing goes to Google before your yes. Keys that
+   you pressed before the question appeared do not count. After a long text, the recipients are shown once more.
+2. **Google's**, if Google wants one, which is usual for email to others. ModelT shows Google's question and you answer
+   it. Your yes allows only this one email: ModelT never offers Google's choices that allow it permanently. After a no,
+   ModelT simply stops, and Google does not send.
+
+In the text, every line starts with `|`. A line that starts with `:` belongs to the one above, which was too long.
+Characters that you could not see, such as tabs, special spaces and spaces at the end of a line, are shown as codes.
+
+Limits:
+
+- Plain text only, without HTML, attachments or your Gmail signature.
+- At most 10 recipients in total, as plain addresses in ASCII, without names and without duplicates.
+- At most 200 lines as shown, which includes the recipients and the subject. A line has 64 columns, and longer ones
+  count as several. ModelT refuses an email that is longer, rather than showing you only a part.
+- The terminal has to be wide enough, and 80 columns always are.
+- A reply goes only to the recipients that you see, not to everybody in the conversation. A *draft* of a reply also
+  gets the text of the original message, which Gmail adds. ModelT says so, but does not show that text.
+
+If the connection breaks or Google does not answer clearly, ModelT does not try again, because you could end up sending
+the email twice. It says that it does not know whether the email was sent. Look in Gmail's Sent folder then.
+
+To turn sending off again:
+
+| What you want | What to do |
+|---|---|
+| ModelT no longer sends | `modelt gmail login`, without `--send`. The new sign-in can only read, also in sessions that still have the tools |
+| Google forgets the permission too | `modelt gmail logout`, then `modelt gmail login client.json` if you still want to read |
+
+After the first one, Google still keeps the permission to send that you gave before. You can see it at
+[myaccount.google.com/permissions](https://myaccount.google.com/permissions). Emails and drafts stay in Gmail in both
+cases, and their text stays in ModelT's session files. Google also keeps its own list of the approvals that it asked for.
 
 ## Using it
 
@@ -242,6 +297,7 @@ the model gets to read it.
 | `modelt setup` | choose a model and make it the default |
 | `modelt check [name ...]` | test one or more models |
 | `modelt gmail login`, `status` or `logout` | sign in to Gmail, see whether it is set up, or sign out ([step 6](#6-turn-on-gmail-optional)) |
+| `modelt gmail login --send` | also let ModelT write drafts and send email ([Sending email](#sending-email)) |
 
 ### Inside a session
 
@@ -357,6 +413,7 @@ anything you can. Read it before you say yes.
 | Run a shell command | yes | that exact command |
 | Search Gmail | yes, and shows the search text | all Gmail searches, but not reading whole messages |
 | Read a Gmail message | yes, and shows its id, and the sender, subject and date if a search listed it | reading any message in your Gmail |
+| Send an email, or save a draft | yes, every time, and shows all of it | there is no "always" |
 | Search the web, save or search memories | no | |
 
 - Files that may hold secrets are ones such as `.env`, `*.pem`, `id_rsa`, `client_secret*.json`, the saved Google
@@ -364,10 +421,12 @@ anything you can. Read it before you say yes.
 - Links are followed before deciding, so a link in the project cannot lead outside unnoticed.
 - Hidden characters in a command are shown as codes, so a command cannot look different from what will run. The
   same goes for the sender and subject of an email, which are also kept on one line each.
+- An email that ModelT writes is shown completely or refused. Its text is marked on every line, so that it cannot look
+  like a question from ModelT. See [Sending email](#sending-email).
 - API keys are read from environment variables and never saved. The variables ModelT uses for keys are hidden
   from the commands the model runs, but your other variables are not.
 - The Google sign-in is saved, in a file of its own. The model can only read that file, or run a command that
-  does, if you approve it.
+  does, if you approve it. With sending turned on, such a command could also send email without showing it to you.
 - Your messages, code and command output go to the provider you choose. Check its terms before you use
   private code.
 - Sessions, memories, history and the Google sign-in are not encrypted, but only you can read them.
@@ -424,6 +483,8 @@ The model remembers nothing between requests, so each one holds everything it ne
    | `web_search` | search with Tavily, if there is a key |
    | `gmail_search` | search Gmail, if it is set up |
    | `gmail_read` | read one Gmail message and list its attachments, if Gmail is set up |
+   | `gmail_send` | send an email or a reply, if you turned sending on |
+   | `gmail_draft` | save an email as a draft, if you turned sending on |
 
 3. **The messages** so far: yours, its own, and the tool results.
 
@@ -485,7 +546,8 @@ pnpm fix        # corrects the style
 | `tools/definitions.ts` | what a tool definition looks like, and checking arguments |
 | `tools/files.ts`, `tools/shell.ts` | `read_file`, `write_file`, `edit_file` and `grep`; `bash` |
 | `tools/web-search.ts`, `tools/memory.ts` | `web_search`; `save_memory` and `search_memory` |
-| `tools/gmail/index.ts` | `gmail_search` and `gmail_read` |
+| `tools/gmail/index.ts` | `gmail_search` and `gmail_read`, and which of Google's tools ModelT may call at all |
+| `tools/gmail/send.ts` | `gmail_send` and `gmail_draft`: checking, showing and sending an email, and Google's approval form |
 | `tools/gmail/mcp.ts`, `tools/gmail/html.ts` | calling Google's MCP server, and turning HTML mail into text |
 | `tools/gmail/sign-in.ts`, `tools/gmail/login.ts` | the saved Google sign-in and its tokens, and the `gmail` commands |
 | `process.ts` | running commands |
@@ -500,7 +562,8 @@ pnpm fix        # corrects the style
 - **To add a tool**, put its definition and its code together in a file in `src/tools/`, in a subfolder only if
   it needs several files. Then add the definition to a list and a case to `#dispatch`, both in
   `src/tools/index.ts`. If it can change something or reveal private data, its code must ask through
-  `permissions.ts` first.
+  `permissions.ts` first. There, `#check` offers "always" and remembers it, and `#once` asks every time and shows
+  everything or nothing. Use `#once` for what cannot be undone and reaches other people, such as email.
 - **To add an API format**, write a `MessageFormat` and a `ModelClient` (see `src/api/types.ts`), and add
   them to `src/api/index.ts` and to `API_FORMATS` in `src/config.ts`.
 - [GLOSSARY.md](GLOSSARY.md) explains the words used in the code, and [docs/adr](docs/adr) the main decisions.
@@ -516,7 +579,14 @@ pnpm fix        # corrects the style
 | `Gmail returned an error (403)` | the message says what is missing; if Google gave no reason, check all of step 6 |
 | `the Gmail MCP API is not turned on` | open the link in the message, turn it on, and wait a few minutes |
 | `the Gmail quota ... is used up` | wait a few minutes; the limit for the day ends at midnight Pacific Time |
-| `Google wants the user to approve this` | ModelT cannot show Google's approval forms; ask your Workspace administrator, or read that message in Gmail |
+| `It is NOT KNOWN whether the email was sent` | look in Gmail's Sent folder (or Drafts, for a draft) before you ask for it again |
+| `Sending is not turned on`, or the model says it cannot send | run `modelt gmail login --send`, unset `GMAIL_ACCESS_TOKEN`, then start a new session |
+| `did not grant permission to write drafts and send email` | sign in with `--send` again, and tick all boxes |
+| `this email is too long to show` | ask for a shorter one, or for several |
+| `the terminal is too narrow` | make the window at least 80 columns wide, and ask again |
+| `Google asked for an approval in a form that ModelT does not know` | nothing was sent; Google may have changed the form, so write this email in Gmail |
+| `the administrator of this Google account does not allow it` | your Workspace administrator blocks this for AI agents |
+| `Google wants the user to approve this` | ModelT shows Google's approval forms only for sending; ask your Workspace administrator, or read that message in Gmail |
 | `The Google sign-in has expired or was withdrawn` | run `modelt gmail login` again; if this happens every 7 days, your app is still in "Testing" (step 6) |
 | `is not the file of a "Desktop app" client` | create a client of type Desktop app, and download its file (step 6) |
 | `did not grant permission to read Gmail` | sign in again, and tick the box for Gmail |

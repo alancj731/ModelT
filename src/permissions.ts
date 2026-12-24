@@ -27,7 +27,9 @@ export const SECRET_NAMES = [
 ];
 const NOT_SECRET = [".env.example", ".env.sample", ".env.template"];
 export const SECRET_FOLDERS = [".aws", ".gnupg", ".kube", ".ssh"];
-const MAIL_COLUMNS = 64; // with the label, this fits in a terminal of 80 columns
+export const MAIL_COLUMNS = 64; // with the label, this fits in a terminal of 80 columns
+/** The terminal shows at most this many lines of a request. */
+export const MAX_DETAIL_LINES = 400;
 
 /** The user said no. The message is passed on to the model. */
 export class Denied extends Error {}
@@ -35,7 +37,11 @@ export class Denied extends Error {}
 export interface ApprovalRequest {
   title: string; // what is about to happen
   detail: string; // the command or diff
-  always: string; // what answering "always" would cover
+  /**
+   * What answering "always" would cover. Without it, "always" is not offered and counts as a no. Such a request is
+   * for this one time only, so the user has to see all of it: it is never cut, and only answered after it is shown.
+   */
+  always?: string;
 }
 
 /** What a message says about itself. Its sender wrote all of this, so none of it can be trusted. */
@@ -153,12 +159,38 @@ export class Permissions {
     });
   }
 
+  /** Asks every time. `detail` holds the complete email, made safe to show. */
+  async writeMail(sendNow: boolean, detail: string): Promise<void> {
+    await this.#once({
+      title: sendNow
+        ? "SEND this email now, from your Gmail"
+        : "Save this email as a draft in your Gmail (it is not sent)",
+      detail,
+    });
+  }
+
+  /** An approval that Google wants on top of ours. `detail` holds Google's words, made safe to show. */
+  async allowGoogle(detail: string): Promise<void> {
+    await this.#once({
+      title: "Google asks as well before it sends this email. Yes allows only this one. Google's question:",
+      detail,
+    });
+  }
+
+  /** There is no "always" here, and nothing is remembered. */
+  async #once(request: Omit<ApprovalRequest, "always">): Promise<void> {
+    const answer = await this.ask(request);
+    if (answer !== "yes") throw declined(answer === "always" ? "no" : answer);
+  }
+
   async #check(key: string, request: ApprovalRequest): Promise<void> {
     if (this.#allowed.has(key)) return;
     const answer = await this.ask(request);
     if (answer === "always") this.#allowed.add(key);
-    else if (answer !== "yes") {
-      throw new Denied(`The user declined this.${answer === "no" ? "" : ` They said: ${answer}`}`);
-    }
+    else if (answer !== "yes") throw declined(answer);
   }
+}
+
+function declined(answer: string): Denied {
+  return new Denied(`The user declined this.${answer === "no" ? "" : ` They said: ${answer}`}`);
 }

@@ -21,6 +21,7 @@ import {
   writeFile,
 } from "./files.ts";
 import { GMAIL_READ, GMAIL_SEARCH, readMail, searchMail } from "./gmail/index.ts";
+import { GMAIL_DRAFT, GMAIL_SEND, maySend, writeMail } from "./gmail/send.ts";
 import type { GoogleSignIn } from "./gmail/sign-in.ts";
 import { SAVE_MEMORY, SEARCH_MEMORY, saveMemory, searchMemory } from "./memory.ts";
 import { BASH, bash, runShell } from "./shell.ts";
@@ -29,12 +30,22 @@ import { WEB_SEARCH, webSearch } from "./web-search.ts";
 // The order matters: it is sent to the model and saved in sessions.
 const ALWAYS_OFFERED = [READ_FILE, WRITE_FILE, EDIT_FILE, GREP, BASH, SAVE_MEMORY, SEARCH_MEMORY];
 const GMAIL = [GMAIL_SEARCH, GMAIL_READ];
+const GMAIL_WRITING = [GMAIL_SEND, GMAIL_DRAFT];
 
-const ALL = new Map([...ALWAYS_OFFERED, WEB_SEARCH, ...GMAIL].map((d) => [d.name, d]));
+const ALL = new Map([...ALWAYS_OFFERED, WEB_SEARCH, ...GMAIL, ...GMAIL_WRITING].map((d) => [d.name, d]));
 
 /** The tools for a new session. */
-export function offeredTools(canSearchWeb: boolean, canUseGmail = false): ToolDefinition[] {
-  return [...ALWAYS_OFFERED, ...(canSearchWeb ? [WEB_SEARCH] : []), ...(canUseGmail ? GMAIL : [])];
+export function offeredTools(
+  canSearchWeb: boolean,
+  canReadMail = false,
+  canSendMail = false,
+): ToolDefinition[] {
+  return [
+    ...ALWAYS_OFFERED,
+    ...(canSearchWeb ? [WEB_SEARCH] : []),
+    ...(canReadMail ? GMAIL : []),
+    ...(canSendMail ? GMAIL_WRITING : []),
+  ];
 }
 
 export interface ToolboxOptions {
@@ -68,8 +79,10 @@ export class Toolbox implements FileContext {
 
   async run(name: string, given: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
     const tool = ALL.get(name);
-    if (!tool)
-      throw new ToolError(`there is no tool called ${name}. Available: ${[...ALL.keys()].join(", ")}`);
+    if (!tool) {
+      const known = offeredTools(true, true, maySend(this.#signIn)).map((each) => each.name);
+      throw new ToolError(`there is no tool called ${name}. Available: ${known.join(", ")}`);
+    }
     return clip(await this.#dispatch(name, checkArguments(tool, given), signal), this.maxOutput);
   }
 
@@ -101,6 +114,19 @@ export class Toolbox implements FileContext {
         return searchMail(this.permissions, text("query"), number("limit", 10), mail);
       case "gmail_read":
         return readMail(this.permissions, text("id"), mail);
+      case "gmail_send":
+      case "gmail_draft": {
+        const {
+          to = "",
+          cc,
+          bcc,
+          subject = "",
+          body = "",
+          reply_to: replyTo,
+        } = args as Record<string, string>;
+        const fields = { to, cc, bcc, subject, body, replyTo };
+        return writeMail(this.permissions, name === "gmail_send", fields, mail);
+      }
       case "save_memory":
         return saveMemory(this.#memory, text("text"), flag("everywhere"));
       case "search_memory":

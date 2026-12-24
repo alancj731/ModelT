@@ -12,8 +12,11 @@ export class EndOfInput extends Error {
 }
 
 export interface LineReader {
-  /** Reads one line. Rejects with Interrupted on Ctrl-C and EndOfInput on Ctrl-D. */
-  read(prompt: string, history?: readonly string[]): Promise<string>;
+  /**
+   * Reads one line. Rejects with Interrupted on Ctrl-C and EndOfInput on Ctrl-D. With `fresh`, whatever was typed
+   * on the keyboard before is thrown away, so that it cannot answer a question the user had not seen yet.
+   */
+  read(prompt: string, history?: readonly string[], fresh?: boolean): Promise<string>;
 }
 
 export type Keyboard = NodeJS.ReadableStream & {
@@ -33,6 +36,8 @@ const MARK_PASTES = "\x1b[?2004h";
 const STOP_MARKING = "\x1b[?2004l";
 /** Stands for a line break while the text is being edited on one line. */
 const LINE_BREAK = "␤";
+/** Keys that were typed early arrive as soon as we start to read. Nobody answers a new question this fast. */
+const EARLY = 100;
 
 // biome-ignore lint/suspicious/noControlCharactersInRegex: removing control characters is the point
 const CONTROL = /[\x00-\x08\x0b-\x1f\x7f]/g;
@@ -52,7 +57,9 @@ class KeyboardReader implements LineReader {
     input.pause();
   }
 
-  read(prompt: string, history: readonly string[] = []): Promise<string> {
+  read(prompt: string, history: readonly string[] = [], fresh = false): Promise<string> {
+    if (fresh) this.#pending = "";
+    const ignoreUntil = fresh ? performance.now() + EARLY : 0;
     // readline edits the line, but gets its keys from us, so that we can treat pastes separately.
     const keys = Object.assign(new PassThrough(), {
       isTTY: true,
@@ -81,6 +88,7 @@ class KeyboardReader implements LineReader {
         settle();
       };
       const onData = (data: string | Buffer) => {
+        if (performance.now() < ignoreUntil && !data.includes("\x03")) return; // Ctrl-C always counts
         this.#pending += data;
         feed();
       };

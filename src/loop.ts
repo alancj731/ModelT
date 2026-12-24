@@ -77,8 +77,8 @@ export class Agent {
     } catch (error) {
       this.#ui.endReply();
       if (error instanceof Interrupted) {
-        this.#settle("Interrupted by the user.");
-        this.#ui.notice("Stopped. Tell me what to do next.");
+        this.#settle(error.message);
+        this.#ui.notice(`Stopped. ${error.note || "Tell me what to do next."}`);
       } else if (error instanceof Declined) {
         this.#takeBack(question);
         this.#ui.error(error.message);
@@ -214,7 +214,8 @@ export class Agent {
     try {
       result = await this.#tools.run(name, args, signal);
     } catch (error) {
-      if (error instanceof Interrupted || signal?.aborted) throw new Interrupted();
+      if (error instanceof Interrupted) throw error; // it can say what was already done
+      if (signal?.aborted) throw new Interrupted();
       // Any tool failure is something the model can react to.
       result = error instanceof Denied ? error.message : `Error: ${messageOf(error)}`;
     }

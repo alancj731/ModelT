@@ -71,6 +71,7 @@ test("is only offered with a token", () => {
   const names = (gmail: boolean) => offeredTools(false, gmail).map((tool) => tool.name);
   assert(names(true).includes("gmail_search") && names(true).includes("gmail_read"));
   assert(!names(false).includes("gmail_search"));
+  assert(!names(true).some((name) => name === "gmail_send" || name === "gmail_draft"));
 });
 
 /** The tools always use the address of the real server, so these tests replace fetch. */
@@ -337,7 +338,7 @@ test("looks past an empty page, and says what Google left out", async (t) => {
 
 test("only calls its own three tools, whatever the server offers", async (t) => {
   const gmail = await fakeGmail(t);
-  for (const tool of ["send_message", "trash_message", "SEARCH_THREADS", "toString", ""]) {
+  for (const tool of ["send_message", "create_draft", "trash_message", "SEARCH_THREADS", "toString", ""]) {
     await assert.rejects(callGmail(tool, {}, gmail), /ModelT never uses the Gmail tool/);
   }
   assert.equal(gmail.calls.length, 0);
