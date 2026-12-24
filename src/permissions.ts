@@ -3,6 +3,8 @@
 import { lstatSync, readlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
+import type { MailDetails } from "./gmail.ts";
+import { oneLine } from "./text.ts";
 
 export const SECRET_NAMES = [
   ".env",
@@ -23,6 +25,7 @@ export const SECRET_NAMES = [
 ];
 const NOT_SECRET = [".env.example", ".env.sample", ".env.template"];
 export const SECRET_FOLDERS = [".aws", ".gnupg", ".kube", ".ssh"];
+const MAIL_COLUMNS = 64; // with the label, this fits in a terminal of 80 columns
 
 /** The user said no. The message is passed on to the model. */
 export class Denied extends Error {}
@@ -127,10 +130,15 @@ export class Permissions {
     });
   }
 
-  async readMail(id: string): Promise<void> {
+  /** `details` are from an earlier search. Looking them up now would contact Gmail before the user agrees. */
+  async readMail(id: string, details?: MailDetails): Promise<void> {
+    const row = (label: string, text: string) => `${label}: ${oneLine(text, MAIL_COLUMNS) || "(none)"}`;
+    const about = details
+      ? [row("From", details.from), row("Subject", details.subject), row("Date", details.date)]
+      : ["The sender and subject are not known, as no search has listed this message."];
     await this.#check("read mail", {
       title: "Read a whole Gmail message",
-      detail: `message id ${id}`,
+      detail: [...about, row("Message id", id)].join("\n"),
       always: "reading any message in your Gmail",
     });
   }

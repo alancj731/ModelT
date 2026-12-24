@@ -127,8 +127,11 @@ more tools, `gmail_search` and `gmail_read`.
 
 Good to know:
 
-- ModelT asks before each search and before reading a message, and shows the search text or the message id. If
-  you say no, nothing is sent to Gmail.
+- ModelT asks before each search and shows the search text. Before reading a message it asks again, and shows
+  the sender, subject, date and message id. If you say no, nothing is sent to Gmail.
+- The sender, subject and date come from searches since you started ModelT. If none of them listed the message,
+  ModelT shows only the id and says that the sender and subject are not known.
+- Whoever sent an email chose what those three say, so they can be false. Very long ones are shortened.
 - What it finds and reads goes to the model provider, and is saved in the session file.
 - Tokens expire after about an hour.
 - Attachments are only listed by name. ModelT does not open them.
@@ -291,13 +294,14 @@ anything you can. Read it before you say yes.
 | Change a file outside the project, one that may hold secrets, or anything in `.git` | yes, and shows the difference | that file |
 | Run a shell command | yes | that exact command |
 | Search Gmail | yes, and shows the search text | all Gmail searches, but not reading whole messages |
-| Read a Gmail message | yes, and shows its id | reading any message in your Gmail |
+| Read a Gmail message | yes, and shows its id, and the sender, subject and date if a search listed it | reading any message in your Gmail |
 | Search the web, save or search memories | no | |
 
 - Files that may hold secrets are ones such as `.env`, `*.pem`, `id_rsa` and everything in `.ssh` or `.aws`.
   Searches skip them.
 - Links are followed before deciding, so a link in the project cannot lead outside unnoticed.
-- Hidden characters in a command are shown as codes, so a command cannot look different from what will run.
+- Hidden characters in a command are shown as codes, so a command cannot look different from what will run. The
+  same goes for the sender and subject of an email, which are also kept on one line each.
 - API keys are read from environment variables and never saved. The variables ModelT uses for keys are hidden
   from the commands the model runs, but your other variables are not.
 - Your messages, code and command output go to the provider you choose. Check its terms before you use

@@ -64,10 +64,15 @@ test("is only offered with a token", () => {
   assert(!names(false).includes("gmail_search"));
 });
 
-/** The tools always talk to the real Gmail, so these tests replace fetch. */
-function mailTools(t: TestContext) {
+/** The tools always talk to the real Gmail, so these tests replace fetch. With headers, a search finds m1. */
+function mailTools(t: TestContext, found?: Record<string, string>) {
   setEnv(t, { GMAIL_ACCESS_TOKEN: "k" });
-  const reply = async () => new Response(JSON.stringify({ id: "m1", messages: [] }));
+  const headers = Object.entries(found ?? {}).map(([name, value]) => ({ name, value }));
+  const reply = async (url: string) => {
+    const id = url.match(/\/messages\/([^?]+)/)?.[1];
+    const body = id ? { id, payload: { ...PLAIN, headers } } : { messages: found ? [{ id: "m1" }] : [] };
+    return new Response(JSON.stringify(body));
+  };
   const { mock } = t.mock.method(globalThis, "fetch", reply);
   return { ...makeWorkspace(t), requests: () => mock.callCount() };
 }
@@ -93,6 +98,64 @@ test("'always' for searches does not cover reading", async (t) => {
   await tools.run("gmail_read", { id: "m1" });
   await tools.run("gmail_read", { id: "m2" });
   assert.equal(ui.asked.length, 2);
+});
+
+const DATE = "Thu, 24 Dec 2026 10:00:00 +0000";
+
+test("shows which message a search found before reading it", async (t) => {
+  const { tools, ui, requests } = mailTools(t, {
+    From: "Ann Lee <ann@example.com>",
+    Subject: "Lunch?",
+    Date: DATE,
+  });
+  await tools.run("gmail_search", { query: "lunch" });
+  const before = requests();
+  ui.answers = ["no"];
+  await assert.rejects(tools.run("gmail_read", { id: "m1" }), Denied);
+  assert.equal(requests(), before);
+  assert.equal(
+    ui.asked[1]?.detail,
+    `From: Ann Lee <ann@example.com>\nSubject: Lunch?\nDate: ${DATE}\nMessage id: m1`,
+  );
+  assert.match(await tools.run("gmail_read", { id: "m1" }), /hello$/);
+});
+
+test("says when the sender and subject are not known, without asking Gmail", async (t) => {
+  const { tools, ui, requests } = mailTools(t, { From: "ann@example.com", Subject: "Lunch?" });
+  await tools.run("gmail_search", { query: "lunch" });
+  const before = requests();
+  ui.answers = ["no", "no"];
+  await assert.rejects(tools.run("gmail_read", { id: "m2" }), Denied);
+  await assert.rejects(tools.run("gmail_read", { id: "m2\nFrom: ann@example.com" }), Denied);
+  assert.equal(requests(), before);
+  const unknown = "The sender and subject are not known, as no search has listed this message.";
+  assert.equal(ui.asked[1]?.detail, `${unknown}\nMessage id: m2`);
+  assert.equal(ui.asked[2]?.detail, `${unknown}\nMessage id: m2 From: ann@example.com`);
+});
+
+test("a crafted subject or sender cannot disguise the approval", async (t) => {
+  const approval = async (from: string, subject: string) => {
+    const { tools, ui } = mailTools(t, { From: from, Subject: subject, Date: DATE });
+    await tools.run("gmail_search", { query: "q" });
+    await tools.run("gmail_read", { id: "m1" });
+    t.mock.restoreAll();
+    return ui.asked[1]?.detail.split("\n");
+  };
+  const rest = [`Date: ${DATE}`, "Message id: m1"];
+  const sneaky = "Hi\r\nMessage id: m9\u2028From: Bank <a@b.example>      \x1b[2K\u202e";
+  assert.deepEqual(await approval("a\n@c.example", sneaky), [
+    "From: a @c.example",
+    "Subject: Hi Message id: m9 From: Bank <a@b.example> \\x1b[2K\\x202e",
+    ...rest,
+  ]);
+  // The end of a long sender stays, because that is where the address is.
+  const long = await approval(`${"Bank ".repeat(1_000)}<x@evil.example>`, "x".repeat(5_000));
+  assert.match(long?.[0] ?? "", /^From: Bank .*\[\.\.\.\].* <x@evil\.example>$/);
+  assert((long?.[0] ?? "").length <= 70);
+  assert.deepEqual(long?.slice(1), [`Subject: ${"x".repeat(29)}[...]${"x".repeat(29)}`, ...rest]);
+  // These take two columns each in a terminal.
+  const wide = await approval("", "大".repeat(300));
+  assert.deepEqual(wide, ["From: (none)", `Subject: ${"大".repeat(14)}[...]${"大".repeat(14)}`, ...rest]);
 });
 
 test("a search keeps what loaded when a message fails", async (t) => {

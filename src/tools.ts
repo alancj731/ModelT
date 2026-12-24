@@ -12,7 +12,7 @@ import {
 } from "node:fs";
 import { dirname, relative } from "node:path";
 import { createTwoFilesPatch, FILE_HEADERS_ONLY } from "diff";
-import { gmailRead, gmailSearch } from "./gmail.ts";
+import { gmailRead, gmailSearch, type MailDetails } from "./gmail.ts";
 import { describeMemory, type MemoryStore } from "./memory.ts";
 import { isInside, type Permissions, realLocation, SECRET_FOLDERS, SECRET_NAMES } from "./permissions.ts";
 import { execute, type Finished, isInstalled } from "./process.ts";
@@ -193,6 +193,8 @@ export class Toolbox {
   readonly #ripgrep: boolean;
   /** Fingerprint of each file as the model last saw it. */
   readonly seen = new Map<string, string>();
+  /** The messages that searches have listed, to show which one the model wants to read. */
+  readonly #listedMail = new Map<string, MailDetails>();
   maxOutput = 30_000;
 
   /** `root` must be a real path, without links. */
@@ -365,11 +367,12 @@ export class Toolbox {
 
   async #searchMail(query: string, limit: number, signal?: AbortSignal): Promise<string> {
     await this.permissions.searchMail(query);
-    return gmailSearch(query, { signal, limit: Math.min(Math.max(limit, 1), 25) });
+    const most = Math.min(Math.max(limit, 1), 25);
+    return gmailSearch(query, { signal, limit: most, listed: this.#listedMail });
   }
 
   async #readMail(id: string, signal?: AbortSignal): Promise<string> {
-    await this.permissions.readMail(id);
+    await this.permissions.readMail(id, this.#listedMail.get(id));
     return gmailRead(id, { signal });
   }
 
