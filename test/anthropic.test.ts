@@ -307,7 +307,7 @@ test("only Anthropic itself gets the user's own sign-in", async (t) => {
   server.replies = [reply([say("ok")]), reply([say("ok")])];
   await client.reply(HELLO);
   await connect().reply(HELLO);
-  assert.deepEqual(await listModels(claude(server.url)), ["claude-fake"]);
+  assert.deepEqual(await listModels(claude(server.url).provider), ["claude-fake"]);
   assert.equal(server.headers.length, 3);
   assert.doesNotMatch(JSON.stringify(server.headers), /sekrit/);
 });
@@ -325,6 +325,6 @@ test("says how to sign in when there is no way to", async (t) => {
   });
   const model = claude("https://api.anthropic.com");
   await assert.rejects(new AnthropicClient(model).reply(HELLO), /ant auth login.*ANTHROPIC_API_KEY/s);
-  await assert.rejects(listModels(model), /ant auth login/);
+  await assert.rejects(listModels(model.provider), /ant auth login/);
   assert.equal(fetched.mock.callCount(), 0);
 });

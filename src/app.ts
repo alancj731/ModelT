@@ -10,11 +10,12 @@ import { History } from "./history.ts";
 import { EndOfInput } from "./input.ts";
 import { Agent, NOTE } from "./loop.ts";
 import { describeMemory, MemoryStore } from "./memory.ts";
+import { ModelList } from "./models.ts";
 import { Permissions } from "./permissions.ts";
 import { buildSystemPrompt } from "./prompt.ts";
 import { findSession, Session, SUMMARY_HEADER } from "./session.ts";
 import type { Terminal } from "./terminal.ts";
-import { clip, Interrupted, today } from "./text.ts";
+import { clip, Interrupted, messageOf, today } from "./text.ts";
 import { gmailKey } from "./tools/gmail/index.ts";
 import { maySend } from "./tools/gmail/send.ts";
 import { GoogleSignIn } from "./tools/gmail/sign-in.ts";
@@ -23,6 +24,7 @@ import { searchKey } from "./tools/web-search.ts";
 
 const HELP = `\
 /model [name]   show models, or switch (also provider:model-id)
+/model ? <text> search all models that your providers offer
 /memory         list saved memories
 /forget <id>    delete a memory
 /compact        summarize older messages now
@@ -49,11 +51,13 @@ export class App {
   readonly #memory: MemoryStore;
   readonly #tools: Toolbox;
   readonly #agent: Agent;
+  readonly #models: ModelList;
   #resumed = false;
 
   constructor({ config, ui, model, resume }: AppOptions) {
     this.#config = config;
     this.#ui = ui;
+    this.#models = new ModelList(config, ui);
     this.#memory = new MemoryStore(join(this.#data, "memory.db"), this.#cwd);
     const permissions = new Permissions(this.#cwd, (request) => ui.ask(request));
     this.#tools = new Toolbox(this.#cwd, permissions, this.#memory, {
@@ -199,8 +203,10 @@ export class App {
         ui.say(HELP);
         break;
       case "model":
-        if (arg) await this.#switchModel(arg, signal);
-        else this.#listModels();
+        // No model name starts with a question mark.
+        if (arg.startsWith("?")) await this.#models.search(arg.slice(1), this.#agent.client.model, signal);
+        else if (arg) await this.#switchModel(arg, signal);
+        else await this.#models.show(this.#agent.client.model, signal);
         break;
       case "memory":
         ui.say(this.#memory.recent(200).map(describeMemory).join("\n") || "Nothing saved yet.");
@@ -225,17 +231,19 @@ export class App {
     this.#resumed = false;
   }
 
-  #listModels(): void {
-    const current = this.#agent.client.model;
-    const models = [...this.#config.models.values()];
-    if (!models.some((m) => m.name === current.name)) models.push(current);
-    for (const m of models) {
-      this.#ui.say(`${m.name === current.name ? "*" : " "} ${m.name}  (${m.id} via ${m.provider.name})`);
+  /** Finds the model, or says which ones have a similar name. */
+  #findModel(name: string): Model {
+    try {
+      return this.#config.resolve(name);
+    } catch (error) {
+      const similar = error instanceof ConfigError ? this.#models.similar(name) : [];
+      if (similar.length === 0) throw error;
+      throw new ConfigError(`${messageOf(error)}\nSimilar: ${similar.join(", ")}`);
     }
   }
 
   async #switchModel(name: string, signal: AbortSignal): Promise<void> {
-    const model = this.#config.resolve(name);
+    const model = this.#findModel(name);
     const old = this.#agent.client;
     const { session } = this.#agent;
     const client = this.#connect(model); // before changing anything, since it fails if there is no key
