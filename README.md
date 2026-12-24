@@ -120,13 +120,17 @@ Good to know:
 
 ### 6. Turn on Gmail (optional)
 
-ModelT can search and read your mail, but not send, change or delete it. You sign in with your own Google
-OAuth client, so nobody else is involved. For one person, that takes these steps once:
+ModelT can search and read your mail, but not send, change or delete it. It uses Google's
+[Gmail MCP server](https://developers.google.com/workspace/gmail/api/guides/configure-mcp-server), which Google
+requires for AI agents from February 1, 2027. You sign in with your own Google OAuth client, so nobody else is
+involved. For one person, that takes these steps once:
 
-1. Open Google's [Personal mode page](https://console.cloud.google.com/auth/overview/personal) with the Google
-   account whose mail you want to use. Only that account can sign in later. Create a client there, and choose
-   **Desktop app** as its type.
-2. Turn on the [Gmail API](https://console.cloud.google.com/apis/library/gmail.googleapis.com) in the same
+1. Open Google's [Personal mode page](https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=desktop&isAgent=true)
+   with the Google account whose mail you want to use. Only that account can sign in later. Create a client there,
+   choose **Desktop app** as its type, and tick **Use this client for an AI-powered agent**. Without that tick,
+   Google refuses every request.
+2. Make sure that both the [Gmail API](https://console.cloud.google.com/apis/library/gmail.googleapis.com) and the
+   [Gmail MCP API](https://console.cloud.google.com/apis/library/gmailmcp.googleapis.com) are turned on in the same
    Google Cloud project.
 3. Download the JSON file of the client. Its name starts with `client_secret`. **Keep it out of git**: it holds
    the secret of your client. This repository ignores `client_secret*.json`, but your other projects may not, so
@@ -139,6 +143,15 @@ OAuth client, so nobody else is involved. For one person, that takes these steps
 
    Google asks whether ModelT may read your Gmail. You have 5 minutes to answer, and Ctrl-C stops.
 5. Start a new session. The model then has two more tools, `gmail_search` and `gmail_read`.
+
+If you already have a project with an **External** app, you can use that instead of Personal mode. Google cannot
+change an existing External project to Personal mode; for that you need a new project. In an External app:
+
+- Tick **Use this client for an AI-powered agent** under [Clients](https://console.cloud.google.com/auth/clients).
+  If an existing client does not let you, create a new one, and sign in with its file.
+- While the app is in "Testing", add your own address under
+  [**Audience > Test users**](https://console.cloud.google.com/auth/audience). Without that, Google says that the
+  app has not completed verification. Such a sign-in lasts 7 days, and then you have to sign in again.
 
 ModelT keeps its own copy of the client, so you can delete the downloaded file. If you ever have to sign in
 again, `modelt gmail login` is enough.
@@ -155,8 +168,10 @@ About the sign-in:
   It holds your client and a refresh token, with which ModelT gets a new access token about every hour.
 - If Google cannot be reached during `modelt gmail logout`, the file is deleted anyway. You can then remove the
   access at [myaccount.google.com/permissions](https://myaccount.google.com/permissions).
-- If you use an **External** app instead of Personal mode and leave it in "Testing", Google signs you out after
-  7 days. Google also ends a sign-in after six months without use, or when you change your password.
+- Signing in again replaces the saved sign-in, but does not withdraw the previous one at Google. To withdraw it, run
+  `modelt gmail logout` before you sign in again. You then need the JSON file of the client once more.
+- Google ends a sign-in after six months without use, or when you change your password. With an External app in
+  "Testing", that already happens after 7 days.
 - The browser has to run on the same computer as ModelT, because Google sends it back to `127.0.0.1`.
 - `GMAIL_ACCESS_TOKEN` still works, and is used instead of the sign-in if it is set. It takes an access token with
   the `https://www.googleapis.com/auth/gmail.readonly` scope, which expires after about an hour.
@@ -169,7 +184,14 @@ Good to know:
 - The sender, subject and date come from searches since you started ModelT. If none of them listed the message,
   ModelT shows only the id and says that the sender and subject are not known.
 - Whoever sent an email chose what those three say, so they can be false. Very long ones are shortened.
-- What it finds and reads goes to the model provider, and is saved in the session file.
+- Gmail finds whole conversations. A search can therefore also list messages that do not match it themselves, and it
+  says how many messages of these conversations it left out. Dates are in UTC.
+- Google leaves out mail that it finds suspicious, such as phishing. With a Google Workspace account it can also
+  leave out or refuse mail that needs an extra approval, because ModelT cannot show Google's approval forms. That
+  may happen without a note in the search results. The administrator sets these rules.
+- Google allows 5,000 requests a day for each project. A search counts as 10, and reading a message as 1.
+- What it finds and reads goes to the model provider, and is saved in the session file. `modelt gmail logout` does
+  not delete it there.
 - It has to be a new session. One that started before you set up Gmail stays without it, also after `--resume`.
 - Attachments are only listed by name. ModelT does not open them.
 
@@ -462,7 +484,7 @@ pnpm fix        # corrects the style
 | `permissions.ts` | what needs approval |
 | `session.ts`, `compaction.ts` | saving and resuming, summarizing |
 | `memory.ts`, `search.ts` | memories, web search |
-| `gmail.ts`, `html.ts` | reading Gmail, and turning HTML mail into text |
+| `gmail.ts`, `mcp.ts`, `html.ts` | reading Gmail, calling Google's MCP server, and turning HTML mail into text |
 | `google.ts`, `login.ts` | the saved Google sign-in and its tokens, and the `gmail` commands |
 | `config.ts`, `prompt.ts` | settings, and the system prompt |
 | `terminal.ts`, `input.ts`, `history.ts` | what you see, what you type, what you typed before |
@@ -482,12 +504,15 @@ pnpm fix        # corrects the style
 | You see | Do this |
 |---|---|
 | `Tavily returned an error (401)` | the Tavily key is wrong; copy it again |
-| `Gmail returned an error (401)` | run `modelt gmail login` again; if you use `GMAIL_ACCESS_TOKEN`, it has probably expired |
-| `Gmail returned an error (403)` | turn on the Gmail API in the project of your client (step 6) |
+| `Gmail returned an error (401)` | run `modelt gmail login` again; if you use `GMAIL_ACCESS_TOKEN`, it has probably expired. If that does not help, your client is not marked for AI agents (step 6) |
+| `Gmail returned an error (403)` | the message says what is missing; if Google gave no reason, check all of step 6 |
+| `the Gmail MCP API is not turned on` | open the link in the message, turn it on, and wait a few minutes |
+| `the Gmail quota ... is used up` | wait a few minutes; the limit for the day ends at midnight Pacific Time |
+| `Google wants the user to approve this` | ModelT cannot show Google's approval forms; ask your Workspace administrator, or read that message in Gmail |
 | `The Google sign-in has expired or was withdrawn` | run `modelt gmail login` again; if this happens every 7 days, your app is still in "Testing" (step 6) |
 | `is not the file of a "Desktop app" client` | create a client of type Desktop app, and download its file (step 6) |
 | `did not grant permission to read Gmail` | sign in again, and tick the box for Gmail |
-| Google says that access is blocked, or `client_user_mismatch` | Personal mode: use the account that created the client. External app: add your account as a test user |
+| Google says that access is blocked, that the app has not completed verification, or `client_user_mismatch` | Personal mode: use the account that created the client. External app: add your address under **Audience > Test users** (step 6) |
 | The model says it cannot read mail | `modelt gmail status` says whether Gmail is set up; then start a new session, not `--resume` |
 | The model says it cannot search the web | set `TAVILY_API_KEY` (step 5), then start a new session, not `--resume` |
 | `modelt: command not found` | install the command again (step 2); after changing Node versions this is normal with npm |
