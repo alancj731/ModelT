@@ -1,4 +1,4 @@
-/** Stands in for Google's sign-in and Gmail, and for the browser. Nothing here contacts the real ones. */
+/** Stands in for Google's sign-in, with a Gmail behind it, and for the browser. Nothing here contacts the real ones. */
 
 import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
@@ -8,6 +8,7 @@ import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { GMAIL_SCOPE, type GoogleHosts } from "../src/google.ts";
+import { FakeGmail, googleError } from "./fake-gmail.ts";
 
 /** Everything that must never be shown. */
 export const SECRETS = {
@@ -25,17 +26,16 @@ export class FakeGoogle {
   /** What was sent to each address, in order. */
   tokenRequests: Record<string, string>[] = [];
   revoked: string[] = [];
-  /** The tokens with which Gmail was asked. */
-  mailTokens: string[] = [];
+  readonly gmail = new FakeGmail();
   /** The code_challenge of the last sign-in, which the token request has to match. */
   challenge = "";
   scope = GMAIL_SCOPE;
   lifetime = 3_600;
   tokenReply: (() => Reply | string) | undefined;
   revokeReply: Reply = { status: 200, body: {} };
-  acceptsMail: (token: string) => boolean = () => true;
   #count = 0;
   #server = createServer(async (request, response) => {
+    if (request.url === "/mcp") return this.gmail.handle(request, response);
     let text = "";
     for await (const chunk of request) text += chunk;
     const path = request.url ?? "";
@@ -51,12 +51,6 @@ export class FakeGoogle {
     } else if (path === "/revoke") {
       this.revoked.push(new URLSearchParams(text).get("token") ?? "");
       send(this.revokeReply.status, this.revokeReply.body);
-    } else {
-      const token = request.headers.authorization?.replace("Bearer ", "") ?? "";
-      this.mailTokens.push(token);
-      if (!this.acceptsMail(token)) send(401, {});
-      else if (path.startsWith("/messages?")) send(200, { messages: [{ id: "m1" }, { id: "m2" }] });
-      else send(200, { id: path.match(/messages\/(\w+)/)?.[1], snippet: "a snippet" });
     }
   });
   url = "";
@@ -72,6 +66,22 @@ export class FakeGoogle {
   stop(): void {
     this.#server.close();
     this.#server.closeAllConnections();
+  }
+
+  get mail(): string {
+    return `${this.url}/mcp`;
+  }
+
+  /** The tokens with which Gmail was asked. */
+  get mailTokens(): string[] {
+    return this.gmail.calls.map(({ token }) => token);
+  }
+
+  /** Lets Gmail refuse all other tokens, the way Google does. */
+  acceptMail(accepts: (token: string) => boolean): void {
+    this.gmail.calls = [];
+    this.gmail.reply = ({ token }) =>
+      accepts(token) ? undefined : googleError(401, "ACCESS_TOKEN_EXPIRED", {}, `sekrit ${token}`);
   }
 
   get hosts(): GoogleHosts {

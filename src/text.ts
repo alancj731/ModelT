@@ -69,10 +69,21 @@ export function oneLine(text: string, limit: number): string {
   return [...fitting(characters), mark, ...end].join("");
 }
 
+function pad(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
 /** The local date, such as 2026-01-31. */
 export function today(now = new Date()): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+/** The local date and time with the offset from UTC, such as 2026-01-31 04:00 -06:00. */
+export function localTime(date: Date): string {
+  const offset = -date.getTimezoneOffset(); // Node counts it the other way round
+  const minutes = Math.abs(offset);
+  const zone = `${offset < 0 ? "-" : "+"}${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
+  return `${today(date)} ${pad(date.getHours())}:${pad(date.getMinutes())} ${zone}`;
 }
 
 /** Time, as something tests can replace. Milliseconds throughout. */

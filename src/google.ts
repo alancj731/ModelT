@@ -51,14 +51,14 @@ export interface SavedSignIn {
 /** Something is wrong with the sign-in. The message is safe to show to the user and the model. */
 export class SignInError extends Error {}
 
-type Json = Record<string, unknown>;
+export type Json = Record<string, unknown>;
 
-function asObject(value: unknown): Json {
+export function asObject(value: unknown): Json {
   return typeof value === "object" && value !== null ? (value as Json) : {};
 }
 
 /** The parser's own errors quote the text, so they are left out. */
-function parseJson(text: string): Json | undefined {
+export function parseJson(text: string): Json | undefined {
   try {
     return asObject(JSON.parse(text));
   } catch {

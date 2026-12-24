@@ -17,6 +17,7 @@ import { GMAIL_SCOPE, GoogleSignIn, SignInError } from "../src/google.ts";
 import { browserCommand, type LoginOptions, login, logout, status } from "../src/login.ts";
 import { Denied, isSecret } from "../src/permissions.ts";
 import { Interrupted } from "../src/text.ts";
+import { REAL_SERVER, redirectMail } from "./fake-gmail.ts";
 import { CLIENT, FakeGoogle, SECRETS, writeClientFile } from "./fake-google.ts";
 import { call, FakeOpenAI, text, tools } from "./fake-openai.ts";
 import { makeWorkspace, setEnv, temporaryFolder } from "./helpers.ts";
@@ -260,21 +261,19 @@ test("renews an access token a little before it expires", async (t) => {
 test("several requests renew once, also when Gmail refuses the token", async (t) => {
   const { google, signIn } = await start(t);
   signIn.save(SAVED);
-  await Promise.all([1, 2, 3].map(() => gmailRead("m1", { url: google.url, signIn })));
+  await Promise.all([1, 2, 3].map(() => gmailRead("m1", { url: google.mail, signIn })));
   assert.equal(google.tokenRequests.length, 1);
 
   const [old] = google.mailTokens;
-  google.mailTokens = [];
-  google.acceptsMail = (token) => token !== old;
-  const out = await Promise.all([1, 2, 3].map(() => gmailRead("m1", { url: google.url, signIn })));
-  assert.match(out[0] ?? "", /a snippet/);
+  google.acceptMail((token) => token !== old);
+  const out = await Promise.all([1, 2, 3].map(() => gmailRead("m1", { url: google.mail, signIn })));
+  assert.match(out[0] ?? "", /hello$/);
   assert.equal(google.tokenRequests.length, 2);
   assert.equal(google.mailTokens.length, 6);
 
   // If the new one is refused as well, that is the end of it.
-  google.mailTokens = [];
-  google.acceptsMail = () => false;
-  await assert.rejects(gmailSearch("q", { url: google.url, signIn }), /401.*modelt gmail login/);
+  google.acceptMail(() => false);
+  await assert.rejects(gmailSearch("q", { url: google.mail, signIn }), /401.*modelt gmail login/);
   assert.equal(google.mailTokens.length, 2);
   assert.equal(google.tokenRequests.length, 3);
 });
@@ -295,33 +294,34 @@ test("one interrupted request does not spoil the renewal for the others", async 
 test("says to sign in again when Google answers invalid_grant", async (t) => {
   const { google, signIn } = await start(t);
   signIn.save({ ...SAVED, refreshToken: "withdrawn-sekrit" });
-  await assert.rejects(gmailSearch("q", { url: google.url, signIn }), (error: Error) => {
+  await assert.rejects(gmailSearch("q", { url: google.mail, signIn }), (error: Error) => {
     assert.match(error.message, /run `modelt gmail login` again/);
     assert.doesNotMatch(error.message, /sekrit/);
     return true;
   });
   assert.equal(google.mailTokens.length, 0);
   signIn.save(SAVED); // a login in another terminal is enough
-  assert.match(await gmailRead("m1", { url: google.url, signIn }), /a snippet/);
+  assert.match(await gmailRead("m1", { url: google.mail, signIn }), /hello$/);
   signIn.forget();
-  await assert.rejects(gmailRead("m1", { url: google.url, signIn }), /not set up/);
+  await assert.rejects(gmailRead("m1", { url: google.mail, signIn }), /not set up/);
 });
 
 test("GMAIL_ACCESS_TOKEN wins, and its value is never shown", async (t) => {
   const { google, signIn, ui, shown } = await start(t);
   signIn.save(SAVED);
   setEnv(t, { GMAIL_ACCESS_TOKEN: "from-the-variable" });
-  await gmailRead("m1", { url: google.url, signIn });
-  google.acceptsMail = () => false;
-  await assert.rejects(gmailRead("m1", { url: google.url, signIn }), /401.*expired/);
-  assert.deepEqual(google.mailTokens, ["from-the-variable", "from-the-variable"]);
+  await gmailRead("m1", { url: google.mail, signIn });
+  assert.deepEqual(google.mailTokens, ["from-the-variable"]);
+  google.acceptMail(() => false);
+  await assert.rejects(gmailRead("m1", { url: google.mail, signIn }), /401.*expired/);
+  assert.deepEqual(google.mailTokens, ["from-the-variable"]);
   assert.equal(google.tokenRequests.length, 0);
   status(ui, signIn);
   assert.match(shown.join("\n"), /set up with GMAIL_ACCESS_TOKEN.*not used/s);
   assert.doesNotMatch(shown.join("\n"), /from-the-variable/);
 
   setEnv(t, { GMAIL_ACCESS_TOKEN: "two\nlines" });
-  await assert.rejects(gmailRead("m1", { url: google.url }), (error: Error) => {
+  await assert.rejects(gmailRead("m1", { url: google.mail }), (error: Error) => {
     assert.doesNotMatch(error.message, /two|lines/);
     return true;
   });
@@ -331,10 +331,7 @@ test("contacts nobody before the user has approved", async (t) => {
   const { google, signIn } = await start(t);
   signIn.save(SAVED);
   const { tools: toolbox, ui } = makeWorkspace(t, { signIn });
-  const real = globalThis.fetch;
-  t.mock.method(globalThis, "fetch", (url: string, init: RequestInit) =>
-    real(url.replace("https://gmail.googleapis.com/gmail/v1/users/me", google.url), init),
-  );
+  redirectMail(t, google.mail);
   ui.answers = ["no", "no"];
   await assert.rejects(toolbox.run("gmail_search", { query: "q" }), Denied);
   await assert.rejects(toolbox.run("gmail_read", { id: "m1" }), Denied);
@@ -459,7 +456,7 @@ async function commandLine(t: TestContext) {
 globalThis.fetch = (url, init) => {
   const to = String(url)
     .replace("https://oauth2.googleapis.com", "${google.url}")
-    .replace("https://gmail.googleapis.com/gmail/v1/users/me", "${google.url}");
+    .replace("${REAL_SERVER}", "${google.mail}");
   if (!to.startsWith("http://127.0.0.1:")) throw new TypeError("not in a test: " + to);
   return real(to, init);
 };
