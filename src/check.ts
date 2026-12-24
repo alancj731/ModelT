@@ -5,7 +5,7 @@ import { ApiError, type Message, parseArguments, type Reply } from "./api/types.
 import type { Model } from "./config.ts";
 import type { Terminal } from "./terminal.ts";
 import { messageOf } from "./text.ts";
-import { defineTool } from "./tools.ts";
+import { defineTool } from "./tools/definitions.ts";
 
 const SILENCE_LIMIT = 90_000; // NVIDIA users report waits of 40 to 60 s when it is busy
 

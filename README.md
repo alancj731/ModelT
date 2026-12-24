@@ -411,7 +411,7 @@ The model remembers nothing between requests, so each one holds everything it ne
 
 1. **The system prompt** ([src/prompt.ts](src/prompt.ts)): working rules, the project folder, the date, your
    `AGENTS.md`, and the 20 newest memories.
-2. **The tools** ([src/tools.ts](src/tools.ts)):
+2. **The tools** ([src/tools/index.ts](src/tools/index.ts)):
 
    | Tool | What it does |
    |---|---|
@@ -481,19 +481,26 @@ pnpm fix        # corrects the style
 | `app.ts` | the chat and its `/` commands |
 | `loop.ts` | the agent loop |
 | `api/` | the two API formats, `openai.ts` and `anthropic.ts`, and sending and retrying in `connection.ts` |
-| `tools.ts`, `process.ts` | the tools, and running commands |
+| `tools/index.ts` | which tools are offered, and `Toolbox`, which runs them |
+| `tools/definitions.ts` | what a tool definition looks like, and checking arguments |
+| `tools/files.ts`, `tools/shell.ts` | `read_file`, `write_file`, `edit_file` and `grep`; `bash` |
+| `tools/web-search.ts`, `tools/memory.ts` | `web_search`; `save_memory` and `search_memory` |
+| `tools/gmail/index.ts` | `gmail_search` and `gmail_read` |
+| `tools/gmail/mcp.ts`, `tools/gmail/html.ts` | calling Google's MCP server, and turning HTML mail into text |
+| `tools/gmail/sign-in.ts`, `tools/gmail/login.ts` | the saved Google sign-in and its tokens, and the `gmail` commands |
+| `process.ts` | running commands |
 | `permissions.ts` | what needs approval |
 | `session.ts`, `compaction.ts` | saving and resuming, summarizing |
-| `memory.ts`, `search.ts` | memories, web search |
-| `gmail.ts`, `mcp.ts`, `html.ts` | reading Gmail, calling Google's MCP server, and turning HTML mail into text |
-| `google.ts`, `login.ts` | the saved Google sign-in and its tokens, and the `gmail` commands |
+| `memory.ts` | the store for memories |
 | `config.ts`, `prompt.ts` | settings, and the system prompt |
 | `terminal.ts`, `input.ts`, `history.ts` | what you see, what you type, what you typed before |
 | `check.ts`, `setup.ts` | the `check` and `setup` commands |
 | `text.ts` | small helpers for text and time |
 
-- **To add a tool**, add its definition and a case in `#dispatch`, both in `src/tools.ts`. If it can change
-  something or reveal private data, it must ask through `permissions.ts` first.
+- **To add a tool**, put its definition and its code together in a file in `src/tools/`, in a subfolder only if
+  it needs several files. Then add the definition to a list and a case to `#dispatch`, both in
+  `src/tools/index.ts`. If it can change something or reveal private data, its code must ask through
+  `permissions.ts` first.
 - **To add an API format**, write a `MessageFormat` and a `ModelClient` (see `src/api/types.ts`), and add
   them to `src/api/index.ts` and to `API_FORMATS` in `src/config.ts`.
 - [GLOSSARY.md](GLOSSARY.md) explains the words used in the code, and [docs/adr](docs/adr) the main decisions.

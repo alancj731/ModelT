@@ -17,7 +17,7 @@ import { cutPoint, summarize } from "./compaction.ts";
 import { Denied } from "./permissions.ts";
 import { repair, type Session, SUMMARY_HEADER } from "./session.ts";
 import { Interrupted, messageOf } from "./text.ts";
-import type { Toolbox } from "./tools.ts";
+import type { Toolbox } from "./tools/index.ts";
 
 const COMPACT_AT = 0.75; // summarize when this much of the context window is used
 const KEEP = 0.25; // and keep about this much of it, the most recent part, word for word

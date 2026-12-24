@@ -7,7 +7,7 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { GMAIL_SCOPE, type GoogleHosts } from "../src/google.ts";
+import { GMAIL_SCOPE, type GoogleHosts } from "../src/tools/gmail/sign-in.ts";
 import { FakeGmail, googleError } from "./fake-gmail.ts";
 
 /** Everything that must never be shown. */

@@ -9,7 +9,7 @@ import { ApiError, ContextOverflow, Declined, IncompleteReply } from "../src/api
 import type { Model } from "../src/config.ts";
 import { Agent, NOTE } from "../src/loop.ts";
 import { Session, SUMMARY_HEADER } from "../src/session.ts";
-import { offeredTools } from "../src/tools.ts";
+import { offeredTools } from "../src/tools/index.ts";
 import { error, FakeAnthropic, handover, refuse, reply, say, thinking, use } from "./fake-anthropic.ts";
 import {
   assertValidHistory,

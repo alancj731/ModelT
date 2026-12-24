@@ -6,7 +6,10 @@ import { existsSync } from "node:fs";
 import { createServer, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { release } from "node:os";
-import { GMAIL_KEY, gmailKey } from "./gmail.ts";
+import { isInstalled } from "../../process.ts";
+import type { Terminal } from "../../terminal.ts";
+import { Interrupted, messageOf } from "../../text.ts";
+import { GMAIL_KEY, gmailKey } from "./index.ts";
 import {
   GMAIL_SCOPE,
   type GoogleHosts,
@@ -15,10 +18,7 @@ import {
   readClientFile,
   redeem,
   SignInError,
-} from "./google.ts";
-import { isInstalled } from "./process.ts";
-import type { Terminal } from "./terminal.ts";
-import { Interrupted, messageOf } from "./text.ts";
+} from "./sign-in.ts";
 
 const TIME_LIMIT = 5 * 60_000;
 const PERMISSIONS_PAGE = "https://myaccount.google.com/permissions";

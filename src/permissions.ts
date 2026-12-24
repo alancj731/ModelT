@@ -3,9 +3,8 @@
 import { lstatSync, readlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
-import type { MailDetails } from "./gmail.ts";
-import { SIGN_IN_FILE } from "./google.ts";
 import { oneLine } from "./text.ts";
+import { SIGN_IN_FILE } from "./tools/gmail/sign-in.ts";
 
 export const SECRET_NAMES = [
   ".env",
@@ -37,6 +36,14 @@ export interface ApprovalRequest {
   title: string; // what is about to happen
   detail: string; // the command or diff
   always: string; // what answering "always" would cover
+}
+
+/** What a message says about itself. Its sender wrote all of this, so none of it can be trusted. */
+export interface MailDetails {
+  from: string;
+  /** In local time, or as Google gave it if that is not a timestamp. */
+  date: string;
+  subject: string;
 }
 
 /** Returns "yes", "always", "no", or any other text, which is a no with an instruction. */

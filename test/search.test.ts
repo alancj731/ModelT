@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
 import { type TestContext, test } from "node:test";
-import { SearchError, webSearch } from "../src/search.ts";
-import { offeredTools } from "../src/tools.ts";
+import { offeredTools } from "../src/tools/index.ts";
+import { SearchError, webSearch } from "../src/tools/web-search.ts";
 import { setEnv } from "./helpers.ts";
 
 async function fakeTavily(t: TestContext, status: number, body: unknown) {

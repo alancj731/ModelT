@@ -4,8 +4,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { parse, TomlError } from "smol-toml";
-import { GMAIL_KEY } from "./gmail.ts";
-import { SEARCH_KEY } from "./search.ts";
+import { GMAIL_KEY } from "./tools/gmail/index.ts";
+import { SEARCH_KEY } from "./tools/web-search.ts";
 
 export const DEFAULT_CONTEXT_WINDOW = 128_000;
 

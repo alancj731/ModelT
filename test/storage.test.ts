@@ -9,7 +9,7 @@ import { History } from "../src/history.ts";
 import { MemoryStore } from "../src/memory.ts";
 import { buildSystemPrompt } from "../src/prompt.ts";
 import { findSession, repair, Session, type SessionStart } from "../src/session.ts";
-import { offeredTools } from "../src/tools.ts";
+import { offeredTools } from "../src/tools/index.ts";
 import { assertValidHistory, makeWorkspace, temporaryFolder } from "./helpers.ts";
 
 const { user, toolResult } = openaiFormat;
