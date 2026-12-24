@@ -6,6 +6,11 @@ them and runs commands until the task is done. ModelT asks you before it changes
 You choose the model: Claude, or anything with an OpenAI-compatible API, such as NVIDIA's free hosted
 models, OpenRouter, Groq, OpenAI, or Ollama on your own machine.
 
+![Recording of a session: ModelT searches the web for the current Node.js LTS version, shows the change it wants to make to package.json, and makes it after a yes](docs/demo.gif)
+
+This is a real session with the default model, NVIDIA's Nemotron, and [web search](#5-turn-on-web-search-optional)
+turned on. ModelT looks up a version, shows the change it wants to make, and waits for a yes.
+
 ModelT is a TypeScript version of the Python agent `miniagent`. The two keep their files apart.
 
 - [Setup](#setup)
